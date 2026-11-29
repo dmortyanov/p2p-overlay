@@ -146,9 +146,10 @@ private:
     std::array<uint8_t, READ_BUF_SIZE> read_buf_{};
 
     // Write queue
-    std::queue<Bytes> write_queue_;
-    bool              writing_ = false;
-    std::size_t       max_write_queue_size_{1024};
+    mutable std::mutex write_mutex_;
+    std::queue<Bytes>  write_queue_;
+    bool               writing_ = false;
+    std::size_t        max_write_queue_size_{1024};
 
     // Inactivity watchdog timer (E1-3)
     asio::steady_timer        io_timer_;

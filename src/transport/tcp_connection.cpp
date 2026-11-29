@@ -368,30 +368,51 @@ bool TcpConnection::send(const Frame& frame) {
                   to_send.payload.size(),
                   remote_endpoint_str());
 
-    bool was_writing = writing_;
-    write_queue_.push(std::move(data));
+    bool start_write = false;
+    {
+        std::lock_guard<std::mutex> lock(write_mutex_);
+        if (write_queue_.size() >= max_write_queue_size_) {
+            spdlog::warn("E1-7: Write queue limit ({}) reached for {}, dropping frame {}",
+                         max_write_queue_size_, remote_endpoint_str(), message_type_name(frame.type));
+            return false;
+        }
 
-    if (!was_writing) {
+        bool was_writing = writing_;
+        write_queue_.push(std::move(data));
+
+        if (!was_writing) {
+            writing_ = true;
+            start_write = true;
+        }
+    }
+
+    if (start_write) {
         do_write();
     }
     return true;
 }
 
 void TcpConnection::do_write() {
-    if (write_queue_.empty()) {
-        writing_ = false;
-        return;
-    }
-
-    writing_ = true;
     auto self = shared_from_this();
-    const auto& data = write_queue_.front();
+    std::shared_ptr<Bytes> front_buf;
+    {
+        std::lock_guard<std::mutex> lock(write_mutex_);
+        if (write_queue_.empty()) {
+            writing_ = false;
+            return;
+        }
+        front_buf = std::make_shared<Bytes>(write_queue_.front());
+    }
 
     asio::async_write(
         socket_,
-        asio::buffer(data),
-        [this, self](asio::error_code ec, std::size_t /*bytes_written*/) {
+        asio::buffer(*front_buf),
+        [this, self, front_buf](asio::error_code ec, std::size_t /*bytes_written*/) {
             if (ec) {
+                {
+                    std::lock_guard<std::mutex> lock(write_mutex_);
+                    writing_ = false;
+                }
                 spdlog::error("Write error to {}: {}",
                               remote_endpoint_str(), ec.message());
                 if (disconnect_handler_) {
@@ -400,7 +421,12 @@ void TcpConnection::do_write() {
                 return;
             }
 
-            write_queue_.pop();
+            {
+                std::lock_guard<std::mutex> lock(write_mutex_);
+                if (!write_queue_.empty()) {
+                    write_queue_.pop();
+                }
+            }
             do_write();
         }
     );

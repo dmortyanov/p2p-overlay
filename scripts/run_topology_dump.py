@@ -35,7 +35,9 @@ def run_topology(name, config_dir, port_base):
         "p2p-test",
         "/app/build/p2p_node",
         "--config", f"/app/config/{name}/node0.toml",
+        "--address", "0.0.0.0",
         "--port", str(port_base),
+        "--advertise", f"p2p_{name}_node0",
         "--dump-routing", "-",
         "--duration", "10",
         "--log-level", "info"
@@ -54,7 +56,9 @@ def run_topology(name, config_dir, port_base):
             "p2p-test",
             "/app/build/p2p_node",
             "--config", f"/app/config/{name}/node{i}.toml",
+            "--address", "0.0.0.0",
             "--port", str(port_base + i),
+            "--advertise", f"p2p_{name}_node{i}",
             "--bootstrap", boot_target,
             "--dump-routing", "-",
             "--duration", "10",
@@ -78,7 +82,7 @@ def run_topology(name, config_dir, port_base):
                 f.write(json_str)
             try:
                 data = json.loads(json_str)
-                count = sum(len(b.get("contacts", [])) for b in data.get("buckets", [])) if "buckets" in data else 0
+                count = data.get("total_contacts", 0)
                 print(f"  [+] {name.capitalize()} node{idx}: {path} ({count} contacts in routing table)")
                 dumped += 1
             except Exception as e:

@@ -1,12 +1,36 @@
 {
   "active_buckets": [
     {
+      "bucket_index": 251,
+      "contacts": [
+        {
+          "host": "172.20.0.4",
+          "node_id": "f27c86b3346b8d5b87124cf121f733b5c971ef4fb0ac6a013366668a286a4a74",
+          "port": 9022
+        }
+      ],
+      "replacements": 0,
+      "size": 1
+    },
+    {
+      "bucket_index": 252,
+      "contacts": [
+        {
+          "host": "172.20.0.5",
+          "node_id": "e9f281a28339f5325d9691669209346679ff3232f5eb5f77634f72a120e271dc",
+          "port": 9023
+        }
+      ],
+      "replacements": 0,
+      "size": 1
+    },
+    {
       "bucket_index": 254,
       "contacts": [
         {
-          "host": "127.0.0.1",
-          "node_id": "c3e0242ffbaacc54bb84863f1ccfd05a85da0e985e7cce3000f34096f1ae7d95",
-          "port": 24202
+          "host": "172.20.0.3",
+          "node_id": "89564facf998c26797187ffdd9819c8f4e07db8d5ec12f49888e4563164c89d9",
+          "port": 9021
         }
       ],
       "replacements": 0,
@@ -16,26 +40,16 @@
       "bucket_index": 255,
       "contacts": [
         {
-          "host": "127.0.0.1",
-          "node_id": "677f96cbb2f82f5cde3c0d74f2bf312dd6d0a31e3aab928020a18c4b40be7a40",
-          "port": 24203
-        },
-        {
-          "host": "127.0.0.1",
-          "node_id": "079699d2b9979d4c4f1a1064c55f6525e3f4c0774a1b5b42a530208497c3537b",
-          "port": 24201
-        },
-        {
-          "host": "127.0.0.1",
-          "node_id": "5f3a5ec3376ed97deb17ef3cefa91b7d4b55e428b432e1c3374085a425b2709c",
-          "port": 24200
+          "host": "172.20.0.2",
+          "node_id": "6cf722b121c914920bb5b1b958550c92ce133c5b25f3d97726b7dbb5cbe5ec7b",
+          "port": 9020
         }
       ],
       "replacements": 0,
-      "size": 3
+      "size": 1
     }
   ],
   "k": 4,
-  "local_id": "a95c37cd715f7e0636a88e44b219eab3ca26ce0eacde7b890e880edb6038b9f3",
+  "local_id": "fa0ef4a64d4b69e551ba69e328e1b4600f6d9e3d22b15c3db65edc6a8cd21410",
   "total_contacts": 4
 }
