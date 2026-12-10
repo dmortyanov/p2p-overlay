@@ -3,7 +3,7 @@ services:
   node0:
     build: .
     container_name: p2p-ring-node0
-    command: ["--config", "/etc/p2p/ring/node0.toml", "--port", "9000", "--data-dir", "/data/node0", "--bootstrap", "p2p-ring-node4:9000", "--log-level", "info"]
+    command: ["--config", "/etc/p2p/ring/node0.toml", "--address", "0.0.0.0", "--advertise", "p2p-ring-node0", "--port", "9000", "--data-dir", "/data/node0", "--bootstrap", "p2p-ring-node4:9000", "--log-level", "info"]
     volumes:
       - ./config/ring/node0.toml:/etc/p2p/ring/node0.toml:ro
       - ring_node0_data:/data/node0
@@ -14,7 +14,7 @@ services:
   node1:
     build: .
     container_name: p2p-ring-node1
-    command: ["--config", "/etc/p2p/ring/node1.toml", "--port", "9000", "--data-dir", "/data/node1", "--bootstrap", "p2p-ring-node0:9000", "--log-level", "info"]
+    command: ["--config", "/etc/p2p/ring/node1.toml", "--address", "0.0.0.0", "--advertise", "p2p-ring-node1", "--port", "9000", "--data-dir", "/data/node1", "--bootstrap", "p2p-ring-node0:9000", "--log-level", "info"]
     volumes:
       - ./config/ring/node1.toml:/etc/p2p/ring/node1.toml:ro
       - ring_node1_data:/data/node1
@@ -27,7 +27,7 @@ services:
   node2:
     build: .
     container_name: p2p-ring-node2
-    command: ["--config", "/etc/p2p/ring/node2.toml", "--port", "9000", "--data-dir", "/data/node2", "--bootstrap", "p2p-ring-node1:9000", "--log-level", "info"]
+    command: ["--config", "/etc/p2p/ring/node2.toml", "--address", "0.0.0.0", "--advertise", "p2p-ring-node2", "--port", "9000", "--data-dir", "/data/node2", "--bootstrap", "p2p-ring-node1:9000", "--log-level", "info"]
     volumes:
       - ./config/ring/node2.toml:/etc/p2p/ring/node2.toml:ro
       - ring_node2_data:/data/node2
@@ -40,7 +40,7 @@ services:
   node3:
     build: .
     container_name: p2p-ring-node3
-    command: ["--config", "/etc/p2p/ring/node3.toml", "--port", "9000", "--data-dir", "/data/node3", "--bootstrap", "p2p-ring-node2:9000", "--log-level", "info"]
+    command: ["--config", "/etc/p2p/ring/node3.toml", "--address", "0.0.0.0", "--advertise", "p2p-ring-node3", "--port", "9000", "--data-dir", "/data/node3", "--bootstrap", "p2p-ring-node2:9000", "--log-level", "info"]
     volumes:
       - ./config/ring/node3.toml:/etc/p2p/ring/node3.toml:ro
       - ring_node3_data:/data/node3
@@ -53,7 +53,7 @@ services:
   node4:
     build: .
     container_name: p2p-ring-node4
-    command: ["--config", "/etc/p2p/ring/node4.toml", "--port", "9000", "--data-dir", "/data/node4", "--bootstrap", "p2p-ring-node3:9000", "--log-level", "info"]
+    command: ["--config", "/etc/p2p/ring/node4.toml", "--address", "0.0.0.0", "--advertise", "p2p-ring-node4", "--port", "9000", "--data-dir", "/data/node4", "--bootstrap", "p2p-ring-node3:9000", "--log-level", "info"]
     volumes:
       - ./config/ring/node4.toml:/etc/p2p/ring/node4.toml:ro
       - ring_node4_data:/data/node4

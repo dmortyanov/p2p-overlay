@@ -43,8 +43,10 @@ results/*
 !results/two_nodes_node1.log
 !results/two_nodes_node2.log
 !results/pilot_lookups.csv
+!results/serialization_benchmark.csv
 !results/star/
 !results/ring/
+!results/stage7/
 pcap/*.pcap
 !pcap/.gitkeep
 

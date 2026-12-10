@@ -1,0 +1,96 @@
+{
+  "N": 21,
+  "topologies_tested": [
+    "star",
+    "ring",
+    "tree",
+    "multi-seed"
+  ],
+  "criteria": {
+    "1_no_global_registry": true,
+    "2_incomplete_knowledge_ge_80pct": true,
+    "3_at_least_30_control_lookups": true,
+    "4_intermediate_hops_ge_2_rpcs": true,
+    "5_bootstrap_seed_kill_survivability": true,
+    "6_telemetry_exported": true
+  },
+  "lookup_summary": {
+    "total_lookups": 35,
+    "not_in_routing_table_before": 33,
+    "multi_hop_count": 35,
+    "converged_exact_count": 35
+  },
+  "seed_kill_details": {
+    "seed_stopped": "node0",
+    "resolve_from_node19": {
+      "alias": "stage7-service",
+      "duration_ms": 0,
+      "found": true,
+      "iterations": 1,
+      "node_id": "cec94f940dab2f377d3b2267a85363bff5c1466611bf0c6474d53ab5129418f1",
+      "sequence_number": 2,
+      "total_rpcs": 3
+    },
+    "lookup_node18_from_node5": {
+      "closest": [
+        {
+          "host": "172.29.3.14",
+          "node_id": "d5ef98f02e66c50c2b46e0dfed6b13cded0261045613182d78ff2dd85530ca3b",
+          "port": 9000
+        },
+        {
+          "host": "172.29.3.15",
+          "node_id": "d7b10e9a2ad8c5bbd1f1e9a10ae0a03ffd6429190d935c5edf8dc7147ef7b4f4",
+          "port": 9000
+        },
+        {
+          "host": "172.29.1.16",
+          "node_id": "d6fb17b51d791fe3f210bb0415449c766eb8ca921d79590707152d92bbc7ed8b",
+          "port": 9000
+        },
+        {
+          "host": "172.29.2.15",
+          "node_id": "cec94f940dab2f377d3b2267a85363bff5c1466611bf0c6474d53ab5129418f1",
+          "port": 9000
+        }
+      ],
+      "duration_ms": 0,
+      "found_exact": true,
+      "in_routing_table_before": true,
+      "iterations": 4,
+      "queried_nodes": [
+        "d5ef98f02e66c50c2b46e0dfed6b13cded0261045613182d78ff2dd85530ca3b",
+        "d7b10e9a2ad8c5bbd1f1e9a10ae0a03ffd6429190d935c5edf8dc7147ef7b4f4",
+        "d6fb17b51d791fe3f210bb0415449c766eb8ca921d79590707152d92bbc7ed8b",
+        "cec94f940dab2f377d3b2267a85363bff5c1466611bf0c6474d53ab5129418f1",
+        "c930375e36437bee691b9a0591ac1f829d637ace9281a621e37a785d7561867e",
+        "c80b316d754474fdc48bbc50556f48b538937d77021dfe3f22f6e8d232e26853"
+      ],
+      "success": true,
+      "target": "d5ef98f02e66c50c2b46e0dfed6b13cded0261045613182d78ff2dd85530ca3b",
+      "total_rpcs": 6
+    },
+    "survivability_passed": true
+  },
+  "subnet_isolation_details": {
+    "net_a_subnet": "172.30.1.0/24",
+    "net_b_subnet": "172.30.2.0/24",
+    "direct_tcp_a_to_b_blocked": true,
+    "publish_from_net_a": {
+      "acks": 2,
+      "alias_key": "593e0d617d33195e1a7d2492d2ceca1b6dea1346d07eabcbc8e0b42007904ac8",
+      "node_key": "ebeae3572ded442486a8e4dfa7cc3962351b63d49d00dee776eb883434491d4f",
+      "success": true
+    },
+    "resolve_from_net_b_via_relay": {
+      "alias": "iso-service",
+      "duration_ms": 0,
+      "found": true,
+      "iterations": 1,
+      "node_id": "7b081f6f4e2ff8ad0d39df9d1a75fd44fcd8d01e715450aa36af95069cd48fa1",
+      "sequence_number": 2,
+      "total_rpcs": 1
+    },
+    "cross_subnet_via_relay_passed": true
+  }
+}

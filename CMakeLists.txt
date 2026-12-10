@@ -246,13 +246,18 @@ if(BUILD_TESTS)
     target_link_libraries(test_app_integration PRIVATE p2p_core Catch2::Catch2WithMain)
     add_test(NAME test_app_integration COMMAND test_app_integration)
 
+    # Stage 7: N=21 Scaling, 6 Non-Degeneracy Criteria, >=30 Multi-hop Lookups & Seed Failure Survivability
+    add_executable(test_n21_scale tests/integration/test_n21_scale.cpp)
+    target_link_libraries(test_n21_scale PRIVATE p2p_core Catch2::Catch2WithMain)
+    add_test(NAME test_n21_scale COMMAND test_n21_scale)
+
     set_tests_properties(
         test_frame test_node_id test_k_bucket test_routing_table
         test_lookup test_lru_scenarios test_negative_identity test_negative_transport test_dht_integration
         test_node_record test_record_store test_dht_storage
         test_ake test_negative_ake test_ake_integration
         test_onion_packet test_relay_profiler test_negative_tunnel test_tunnel_integration
-        test_app_messages test_file_chunker test_negative_file_transfer test_app_integration
-        PROPERTIES TIMEOUT 30
+        test_app_messages test_file_chunker test_negative_file_transfer test_app_integration test_n21_scale
+        PROPERTIES TIMEOUT 45
     )
 endif()

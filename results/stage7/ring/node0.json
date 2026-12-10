@@ -1,0 +1,102 @@
+{
+  "active_buckets": [
+    {
+      "bucket_index": 246,
+      "contacts": [
+        {
+          "host": "172.29.1.11",
+          "node_id": "da800c83e71a23bc62567822fff9d6e3bae36be4c19d2615a101156f2489c1cb",
+          "port": 9000
+        }
+      ],
+      "replacements": 0,
+      "size": 1
+    },
+    {
+      "bucket_index": 249,
+      "contacts": [
+        {
+          "host": "172.29.2.14",
+          "node_id": "d8280c4dbb50805436298c1e7e144cc39bd79ad5eff970274eadc9609aac5390",
+          "port": 9000
+        }
+      ],
+      "replacements": 0,
+      "size": 1
+    },
+    {
+      "bucket_index": 253,
+      "contacts": [
+        {
+          "host": "172.29.1.15",
+          "node_id": "f77bc75503f08ab28904d8596383982f57ff818e5cd2fc7ff8a35699e8c87602",
+          "port": 9000
+        },
+        {
+          "host": "172.29.1.12",
+          "node_id": "e705b7295e8da150dbc32adc19135d5bb1be929fc250c0c256a5c8d9563afad2",
+          "port": 9000
+        }
+      ],
+      "replacements": 0,
+      "size": 2
+    },
+    {
+      "bucket_index": 254,
+      "contacts": [
+        {
+          "host": "172.29.3.16",
+          "node_id": "b51c7811cab7a71702604016e1bd47db219a36dad171f71b030891e2abb803c4",
+          "port": 9000
+        },
+        {
+          "host": "172.29.3.14",
+          "node_id": "a5d4f72d8b110a1d43ad2d44032bf3629e2ec894b13c824b6b591469634420cc",
+          "port": 9000
+        },
+        {
+          "host": "172.29.2.12",
+          "node_id": "a7462b3bb791876514ebf1a5fd5b914e821834e33fbf8463c1645e24afb9017e",
+          "port": 9000
+        },
+        {
+          "host": "172.29.3.12",
+          "node_id": "a576b81aa4b1a57ff872f9878c0535efad1b17e6529ae8d28d497252144e35c0",
+          "port": 9000
+        }
+      ],
+      "replacements": 2,
+      "size": 4
+    },
+    {
+      "bucket_index": 255,
+      "contacts": [
+        {
+          "host": "172.29.3.11",
+          "node_id": "67906beb4c04cecbe77da956ea7bc4e0829c8c9e5ec08f6be0d36944306d34b5",
+          "port": 9000
+        },
+        {
+          "host": "172.29.2.16",
+          "node_id": "7ccafba4d11f7433b4389dd189a78839434d1155fbc52e0a1b5cfb98f4628f9c",
+          "port": 9000
+        },
+        {
+          "host": "172.29.1.14",
+          "node_id": "67970ba894df2a973803cd7d8523abdb63d3282be90a5377c2babccb77aff7f9",
+          "port": 9000
+        },
+        {
+          "host": "172.29.1.13",
+          "node_id": "78ac8e7c34c0bf1eea5dae5173ceef826649368ac88efa4c60fa6f16812f70db",
+          "port": 9000
+        }
+      ],
+      "replacements": 4,
+      "size": 4
+    }
+  ],
+  "k": 4,
+  "local_id": "dad6135ea845ff7b8c0f1e864d7c115281b622096f937eda6866b90b7af01301",
+  "total_contacts": 12
+}

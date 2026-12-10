@@ -135,6 +135,9 @@ public:
     /// Export routing table state to JSON string (satisfies E2-8 and proof of non-degeneracy).
     [[nodiscard]] std::string export_routing_table_json() const;
 
+    /// Access underlying io_context (used by optional CLI control server).
+    [[nodiscard]] asio::io_context& io_context() { return io_; }
+
     /// Add or update a contact in routing table, triggering network probe of LRU on overflow (E2-4).
     void add_contact(const PeerInfo& peer);
 
@@ -175,6 +178,15 @@ private:
     /// Schedule periodic republishing of self-record (E3-7).
     void schedule_republish();
 
+    /// Schedule periodic DHT routing table refresh (config_.dht.refresh_interval_sec).
+    void schedule_refresh();
+
+    /// Schedule periodic connection keepalive pings (config_.transport.keepalive_interval_ms).
+    void schedule_keepalive();
+
+    /// Retry connecting to bootstrap peers if routing table is still empty (Stage 7 parallel boot).
+    void schedule_bootstrap_retry();
+
     /// Return reachable advertised host (never 0.0.0.0) (E2-5).
     [[nodiscard]] std::string advertised_host() const;
 
@@ -194,8 +206,12 @@ private:
     uint64_t                           record_seq_ = 0;
     std::string                        node_alias_;
     bool                               has_published_self_ = false;
+    bool                               has_bootstrapped_ = false;
     std::shared_ptr<asio::steady_timer> purge_timer_;
     std::shared_ptr<asio::steady_timer> republish_timer_;
+    std::shared_ptr<asio::steady_timer> refresh_timer_;
+    std::shared_ptr<asio::steady_timer> keepalive_timer_;
+    std::shared_ptr<asio::steady_timer> bootstrap_retry_timer_;
 
     // Active connections indexed by remote endpoint string
     mutable std::mutex                 conns_mutex_;

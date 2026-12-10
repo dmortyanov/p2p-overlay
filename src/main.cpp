@@ -18,6 +18,7 @@
 #include "node.hpp"
 #include "config/config.hpp"
 
+#include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <sodium.h>
@@ -82,6 +83,150 @@ void setup_logging(const std::string& level) {
     spdlog::set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] [%t] %v");
 }
 
+void start_control_server(p2p::Node& node,
+                          std::shared_ptr<asio::ip::tcp::acceptor> acceptor) {
+    acceptor->async_accept([&node, acceptor](std::error_code ec, asio::ip::tcp::socket sock) {
+        if (ec) {
+            if (ec != asio::error::operation_aborted) {
+                spdlog::warn("Control accept error: {}", ec.message());
+            }
+            return;
+        }
+
+        auto s = std::make_shared<asio::ip::tcp::socket>(std::move(sock));
+        auto buf = std::make_shared<asio::streambuf>();
+        asio::async_read_until(*s, *buf, '\n', [&node, s, buf](std::error_code rec_ec, std::size_t) {
+            if (rec_ec) return;
+
+            std::istream is(buf.get());
+            std::string line;
+            std::getline(is, line);
+
+            auto reply = [s](const std::string& json_str) {
+                auto out = std::make_shared<std::string>(json_str + "\n");
+                asio::async_write(*s, asio::buffer(*out), [s, out](std::error_code, std::size_t) {});
+            };
+
+            try {
+                auto req = nlohmann::json::parse(line);
+                std::string cmd = req.value("cmd", "");
+
+                if (cmd == "info") {
+                    nlohmann::json resp;
+                    resp["node_id"] = node.node_id().to_hex();
+                    resp["short_id"] = node.node_id().to_short_hex();
+                    resp["total_contacts"] = node.routing_table().total_contacts();
+                    resp["connections"] = node.connection_count();
+                    resp["records"] = node.record_store().size();
+                    resp["listen_port"] = node.listen_port();
+                    reply(resp.dump());
+                } else if (cmd == "routing_table") {
+                    reply(node.export_routing_table_json());
+                } else if (cmd == "connect") {
+                    std::string host = req.value("host", "127.0.0.1");
+                    uint16_t port = req.value("port", static_cast<uint16_t>(9000));
+                    node.connect_to_peer(host, port);
+                    reply(nlohmann::json({{"ok", true}}).dump());
+                } else if (cmd == "lookup") {
+                    p2p::NodeID target;
+                    if (!p2p::NodeID::from_hex(req.value("target", ""), target)) {
+                        reply(nlohmann::json({{"error", "invalid target hex"}}).dump());
+                    } else {
+                        bool known_before = node.routing_table().find(target).has_value();
+                        node.async_lookup(target, [reply, target, known_before](
+                            const std::vector<p2p::PeerInfo>& closest,
+                            const p2p::dht::LookupMetrics& metrics) {
+                            nlohmann::json resp;
+                            resp["target"] = target.to_hex();
+                            resp["in_routing_table_before"] = known_before;
+                            resp["iterations"] = metrics.iterations;
+                            resp["total_rpcs"] = metrics.total_rpcs;
+                            resp["duration_ms"] = metrics.duration.count();
+                            resp["success"] = metrics.success;
+
+                            nlohmann::json q_arr = nlohmann::json::array();
+                            for (const auto& q : metrics.queried_nodes) {
+                                q_arr.push_back(q.to_hex());
+                            }
+                            resp["queried_nodes"] = q_arr;
+
+                            nlohmann::json c_arr = nlohmann::json::array();
+                            bool found_exact = false;
+                            for (const auto& p : closest) {
+                                if (p.node_id == target) found_exact = true;
+                                c_arr.push_back({
+                                    {"node_id", p.node_id.to_hex()},
+                                    {"host", p.address.host},
+                                    {"port", p.address.port}
+                                });
+                            }
+                            resp["closest"] = c_arr;
+                            resp["found_exact"] = found_exact;
+                            reply(resp.dump());
+                        });
+                    }
+                } else if (cmd == "publish") {
+                    std::string alias = req.value("alias", "");
+                    auto rec = node.create_self_record(alias);
+                    auto nkey = p2p::dht::node_record_key(rec.node_id);
+                    auto akey = alias.empty() ? p2p::NodeID{} : p2p::dht::alias_record_key(alias);
+                    node.publish_self_record(alias, [reply, nkey, akey, alias](bool ok, std::size_t acks) {
+                        nlohmann::json resp;
+                        resp["success"] = ok;
+                        resp["acks"] = acks;
+                        resp["node_key"] = nkey.to_hex();
+                        resp["alias_key"] = alias.empty() ? "" : akey.to_hex();
+                        reply(resp.dump());
+                    });
+                } else if (cmd == "resolve_alias") {
+                    std::string alias = req.value("alias", "");
+                    node.async_resolve_alias(alias, [reply](
+                        std::optional<p2p::dht::NodeRecord> rec,
+                        const p2p::dht::LookupMetrics& metrics) {
+                        nlohmann::json resp;
+                        resp["found"] = rec.has_value();
+                        resp["iterations"] = metrics.iterations;
+                        resp["total_rpcs"] = metrics.total_rpcs;
+                        resp["duration_ms"] = metrics.duration.count();
+                        if (rec) {
+                            resp["node_id"] = rec->node_id.to_hex();
+                            resp["alias"] = rec->alias;
+                            resp["sequence_number"] = rec->sequence_number;
+                        }
+                        reply(resp.dump());
+                    });
+                } else if (cmd == "find_value") {
+                    p2p::NodeID key;
+                    if (!p2p::NodeID::from_hex(req.value("key", ""), key)) {
+                        reply(nlohmann::json({{"error", "invalid key hex"}}).dump());
+                    } else {
+                        node.async_find_value(key, [reply](
+                            std::optional<p2p::dht::NodeRecord> rec,
+                            const p2p::dht::LookupMetrics& metrics) {
+                            nlohmann::json resp;
+                            resp["found"] = rec.has_value();
+                            resp["iterations"] = metrics.iterations;
+                            resp["total_rpcs"] = metrics.total_rpcs;
+                            resp["duration_ms"] = metrics.duration.count();
+                            if (rec) {
+                                resp["node_id"] = rec->node_id.to_hex();
+                                resp["alias"] = rec->alias;
+                            }
+                            reply(resp.dump());
+                        });
+                    }
+                } else {
+                    reply(nlohmann::json({{"error", "unknown cmd"}}).dump());
+                }
+            } catch (const std::exception& e) {
+                reply(nlohmann::json({{"error", e.what()}}).dump());
+            }
+        });
+
+        start_control_server(node, acceptor);
+    });
+}
+
 } // anonymous namespace
 
 int main(int argc, char* argv[]) {
@@ -90,6 +235,7 @@ int main(int argc, char* argv[]) {
     std::string listen_address;
     std::string advertise_address;
     uint16_t    listen_port    = 0;
+    uint16_t    control_port   = 0;
     std::string data_dir;
     std::string bootstrap_str;
     std::string log_level      = "info";
@@ -114,6 +260,8 @@ int main(int argc, char* argv[]) {
             log_level = argv[++i];
         } else if (arg == "--dump-routing" && i + 1 < argc) {
             dump_routing_path = argv[++i];
+        } else if (arg == "--control-port" && i + 1 < argc) {
+            control_port = static_cast<uint16_t>(std::stoi(argv[++i]));
         } else if (arg == "--duration" && i + 1 < argc) {
             duration_sec = std::stoi(argv[++i]);
         } else if (arg == "--help" || arg == "-h") {
@@ -167,6 +315,14 @@ int main(int argc, char* argv[]) {
         std::signal(SIGTERM, signal_handler);
 
         node.start();
+
+        std::shared_ptr<asio::ip::tcp::acceptor> ctrl_acceptor;
+        if (control_port > 0) {
+            asio::ip::tcp::endpoint ep(asio::ip::tcp::v4(), control_port);
+            ctrl_acceptor = std::make_shared<asio::ip::tcp::acceptor>(node.io_context(), ep);
+            start_control_server(node, ctrl_acceptor);
+            spdlog::info("Control JSON server listening on port {}", control_port);
+        }
 
         std::thread killer;
         if (duration_sec > 0) {

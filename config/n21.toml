@@ -1,0 +1,39 @@
+# P2P Overlay Node — Stage 7 N=21 Scale Configuration
+
+[node]
+listen_address = "0.0.0.0"
+listen_port    = 9000
+data_dir       = "/tmp/node_state"
+
+[identity]
+algorithm = "ed25519"
+
+[dht]
+node_id_bits           = 256
+k_bucket_size          = 4
+alpha                  = 3
+replication            = 3
+record_ttl_sec         = 180
+republish_interval_sec = 80
+refresh_interval_sec   = 2
+max_record_size        = 4096
+
+[transport]
+protocol_version      = 1
+max_frame_payload     = 65536
+connect_timeout_ms    = 3000
+io_timeout_ms         = 30000
+keepalive_interval_ms = 8000
+max_write_queue_size  = 1024
+
+[tunnel]
+min_relay_hops           = 3
+max_relay_hops           = 5
+tunnel_ttl_sec           = 300
+pool_size                = 3
+heartbeat_interval_ms    = 10000
+max_consecutive_failures = 3
+
+[tunnel.profiling]
+ema_alpha_success = 0.3
+ema_alpha_latency = 0.2

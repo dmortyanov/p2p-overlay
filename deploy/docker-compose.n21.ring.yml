@@ -1,0 +1,177 @@
+# Stage 7: N=21 ring bootstrap topology across 3 /24 subnets
+services:
+  node0:
+    image: p2p-test
+    container_name: p2p-n21-ring-node0
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.10", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node0", "--log-level", "warn", "--bootstrap", "172.29.3.16:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.1.10
+  node1:
+    image: p2p-test
+    container_name: p2p-n21-ring-node1
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.11", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node1", "--log-level", "warn", "--bootstrap", "172.29.1.10:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.1.11
+  node2:
+    image: p2p-test
+    container_name: p2p-n21-ring-node2
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.12", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node2", "--log-level", "warn", "--bootstrap", "172.29.1.11:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.1.12
+  node3:
+    image: p2p-test
+    container_name: p2p-n21-ring-node3
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.13", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node3", "--log-level", "warn", "--bootstrap", "172.29.1.12:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.1.13
+  node4:
+    image: p2p-test
+    container_name: p2p-n21-ring-node4
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.14", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node4", "--log-level", "warn", "--bootstrap", "172.29.1.13:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.1.14
+  node5:
+    image: p2p-test
+    container_name: p2p-n21-ring-node5
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.15", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node5", "--log-level", "warn", "--bootstrap", "172.29.1.14:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.1.15
+  node6:
+    image: p2p-test
+    container_name: p2p-n21-ring-node6
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.16", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node6", "--log-level", "warn", "--bootstrap", "172.29.1.15:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.1.16
+  node7:
+    image: p2p-test
+    container_name: p2p-n21-ring-node7
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.10", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node7", "--log-level", "warn", "--bootstrap", "172.29.1.16:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.2.10
+  node8:
+    image: p2p-test
+    container_name: p2p-n21-ring-node8
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.11", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node8", "--log-level", "warn", "--bootstrap", "172.29.2.10:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.2.11
+  node9:
+    image: p2p-test
+    container_name: p2p-n21-ring-node9
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.12", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node9", "--log-level", "warn", "--bootstrap", "172.29.2.11:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.2.12
+  node10:
+    image: p2p-test
+    container_name: p2p-n21-ring-node10
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.13", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node10", "--log-level", "warn", "--bootstrap", "172.29.2.12:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.2.13
+  node11:
+    image: p2p-test
+    container_name: p2p-n21-ring-node11
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.14", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node11", "--log-level", "warn", "--bootstrap", "172.29.2.13:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.2.14
+  node12:
+    image: p2p-test
+    container_name: p2p-n21-ring-node12
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.15", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node12", "--log-level", "warn", "--bootstrap", "172.29.2.14:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.2.15
+  node13:
+    image: p2p-test
+    container_name: p2p-n21-ring-node13
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.16", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node13", "--log-level", "warn", "--bootstrap", "172.29.2.15:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.2.16
+  node14:
+    image: p2p-test
+    container_name: p2p-n21-ring-node14
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.10", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node14", "--log-level", "warn", "--bootstrap", "172.29.2.16:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.3.10
+  node15:
+    image: p2p-test
+    container_name: p2p-n21-ring-node15
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.11", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node15", "--log-level", "warn", "--bootstrap", "172.29.3.10:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.3.11
+  node16:
+    image: p2p-test
+    container_name: p2p-n21-ring-node16
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.12", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node16", "--log-level", "warn", "--bootstrap", "172.29.3.11:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.3.12
+  node17:
+    image: p2p-test
+    container_name: p2p-n21-ring-node17
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.13", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node17", "--log-level", "warn", "--bootstrap", "172.29.3.12:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.3.13
+  node18:
+    image: p2p-test
+    container_name: p2p-n21-ring-node18
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.14", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node18", "--log-level", "warn", "--bootstrap", "172.29.3.13:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.3.14
+  node19:
+    image: p2p-test
+    container_name: p2p-n21-ring-node19
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.15", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node19", "--log-level", "warn", "--bootstrap", "172.29.3.14:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.3.15
+  node20:
+    image: p2p-test
+    container_name: p2p-n21-ring-node20
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.16", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_ring_node20", "--log-level", "warn", "--bootstrap", "172.29.3.15:9000"]
+    networks:
+      p2p_n21_ring_net:
+        ipv4_address: 172.29.3.16
+
+networks:
+  p2p_n21_ring_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.0.0/16

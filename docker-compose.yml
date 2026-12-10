@@ -8,6 +8,10 @@ services:
     command:
       - "--config"
       - "/etc/p2p/default.toml"
+      - "--address"
+      - "0.0.0.0"
+      - "--advertise"
+      - "p2p-node1"
       - "--port"
       - "9000"
       - "--data-dir"
@@ -28,6 +32,10 @@ services:
     command:
       - "--config"
       - "/etc/p2p/default.toml"
+      - "--address"
+      - "0.0.0.0"
+      - "--advertise"
+      - "p2p-node2"
       - "--port"
       - "9000"
       - "--data-dir"

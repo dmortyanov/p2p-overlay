@@ -83,14 +83,30 @@ void Node::start() {
         }
         auto host = peer_str.substr(0, colon);
         auto port = static_cast<uint16_t>(std::stoi(peer_str.substr(colon + 1)));
-        connect_to_peer(host, port);
+        transport::TcpConnection::async_connect(
+            io_, host, port,
+            std::chrono::milliseconds(config_.transport.connect_timeout_ms),
+            [this, host, port](transport::TcpConnection::Ptr conn) {
+                if (!conn) {
+                    spdlog::warn("Initial bootstrap connect failed to {}:{}", host, port);
+                    return;
+                }
+                register_connection(conn);
+                send_ping(conn, std::nullopt, [this, host, port](bool ok) {
+                    if (ok) {
+                        has_bootstrapped_ = true;
+                        spdlog::info("Bootstrap peer {}:{} verified; triggering self-lookup", host, port);
+                        async_lookup(node_id(), [](const std::vector<PeerInfo>&, const dht::LookupMetrics&) {});
+                    }
+                });
+            });
     }
 
-    // 5. Trigger bootstrap self-lookup (E2-7) to discover neighbors and populate k-buckets
+    // 5. Trigger bootstrap self-lookup (E2-7) fallback timer
     if (!config_.bootstrap.peers.empty()) {
-        auto timer = std::make_shared<asio::steady_timer>(io_, std::chrono::milliseconds(300));
+        auto timer = std::make_shared<asio::steady_timer>(io_, std::chrono::milliseconds(500));
         timer->async_wait([this, timer](const std::error_code& ec) {
-            if (!ec) {
+            if (!ec && routing_table_ && routing_table_->total_contacts() > 0) {
                 spdlog::info("Triggering bootstrap self-lookup for NodeID {}", node_id().to_short_hex());
                 async_lookup(node_id(), [](const std::vector<PeerInfo>& closest, const dht::LookupMetrics& m) {
                     spdlog::info("Bootstrap self-lookup finished: {} peers discovered (RPCs: {}, iterations: {})",
@@ -100,9 +116,14 @@ void Node::start() {
         });
     }
 
-    // 6. Schedule periodic record maintenance timers (E3-7)
+    // 6. Schedule periodic record maintenance, bucket refresh, keepalive, and bootstrap retry timers
     schedule_purge();
     schedule_republish();
+    schedule_refresh();
+    schedule_keepalive();
+    if (!config_.bootstrap.peers.empty()) {
+        schedule_bootstrap_retry();
+    }
 }
 
 // ─── Stop ───────────────────────────────────────────────────────────
@@ -115,6 +136,15 @@ void Node::stop() {
     }
     if (republish_timer_) {
         republish_timer_->cancel();
+    }
+    if (refresh_timer_) {
+        refresh_timer_->cancel();
+    }
+    if (keepalive_timer_) {
+        keepalive_timer_->cancel();
+    }
+    if (bootstrap_retry_timer_) {
+        bootstrap_retry_timer_->cancel();
     }
 
     if (listener_) {
@@ -1626,6 +1656,66 @@ void Node::schedule_republish() {
                 });
             }
             schedule_republish();
+        }
+    });
+}
+
+void Node::schedule_refresh() {
+    int interval = config_.dht.refresh_interval_sec;
+    if (interval <= 0) return;
+
+    refresh_timer_ = std::make_shared<asio::steady_timer>(io_, std::chrono::seconds(interval));
+    refresh_timer_->async_wait([this](const std::error_code& ec) {
+        if (!ec && keypair_) {
+            if (routing_table_ && routing_table_->total_contacts() > 0) {
+                spdlog::debug("DHT bucket refresh lookup for NodeID {}", node_id().to_short_hex());
+                async_lookup(NodeID::random(), [](const std::vector<PeerInfo>&, const dht::LookupMetrics&) {});
+            }
+            schedule_refresh();
+        }
+    });
+}
+
+void Node::schedule_keepalive() {
+    int interval_ms = config_.transport.keepalive_interval_ms;
+    if (interval_ms <= 0) return;
+
+    keepalive_timer_ = std::make_shared<asio::steady_timer>(io_, std::chrono::milliseconds(interval_ms));
+    keepalive_timer_->async_wait([this](const std::error_code& ec) {
+        if (!ec && keypair_) {
+            ping_all();
+            schedule_keepalive();
+        }
+    });
+}
+
+void Node::schedule_bootstrap_retry() {
+    bootstrap_retry_timer_ = std::make_shared<asio::steady_timer>(io_, std::chrono::milliseconds(1000));
+    bootstrap_retry_timer_->async_wait([this](const std::error_code& ec) {
+        if (!ec && keypair_ && routing_table_) {
+            if (!has_bootstrapped_) {
+                spdlog::info("Bootstrap retry: upstream seed not yet verified, reconnecting to bootstrap peers...");
+                for (const auto& peer_str : config_.bootstrap.peers) {
+                    auto colon = peer_str.rfind(':');
+                    if (colon == std::string::npos) continue;
+                    auto host = peer_str.substr(0, colon);
+                    auto port = static_cast<uint16_t>(std::stoi(peer_str.substr(colon + 1)));
+                    transport::TcpConnection::async_connect(
+                        io_, host, port,
+                        std::chrono::milliseconds(config_.transport.connect_timeout_ms),
+                        [this](transport::TcpConnection::Ptr conn) {
+                            if (!conn) return;
+                            register_connection(conn);
+                            send_ping(conn, std::nullopt, [this](bool ok) {
+                                if (ok) {
+                                    has_bootstrapped_ = true;
+                                    async_lookup(node_id(), [](const std::vector<PeerInfo>&, const dht::LookupMetrics&) {});
+                                }
+                            });
+                        });
+                }
+                schedule_bootstrap_retry();
+            }
         }
     });
 }

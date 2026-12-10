@@ -1,0 +1,177 @@
+# Stage 7: N=21 tree bootstrap topology across 3 /24 subnets
+services:
+  node0:
+    image: p2p-test
+    container_name: p2p-n21-tree-node0
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.10", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node0", "--log-level", "warn"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.1.10
+  node1:
+    image: p2p-test
+    container_name: p2p-n21-tree-node1
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.11", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node1", "--log-level", "warn", "--bootstrap", "172.29.1.10:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.1.11
+  node2:
+    image: p2p-test
+    container_name: p2p-n21-tree-node2
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.12", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node2", "--log-level", "warn", "--bootstrap", "172.29.1.10:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.1.12
+  node3:
+    image: p2p-test
+    container_name: p2p-n21-tree-node3
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.13", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node3", "--log-level", "warn", "--bootstrap", "172.29.1.11:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.1.13
+  node4:
+    image: p2p-test
+    container_name: p2p-n21-tree-node4
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.14", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node4", "--log-level", "warn", "--bootstrap", "172.29.1.11:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.1.14
+  node5:
+    image: p2p-test
+    container_name: p2p-n21-tree-node5
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.15", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node5", "--log-level", "warn", "--bootstrap", "172.29.1.12:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.1.15
+  node6:
+    image: p2p-test
+    container_name: p2p-n21-tree-node6
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.1.16", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node6", "--log-level", "warn", "--bootstrap", "172.29.1.12:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.1.16
+  node7:
+    image: p2p-test
+    container_name: p2p-n21-tree-node7
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.10", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node7", "--log-level", "warn", "--bootstrap", "172.29.1.13:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.2.10
+  node8:
+    image: p2p-test
+    container_name: p2p-n21-tree-node8
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.11", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node8", "--log-level", "warn", "--bootstrap", "172.29.1.13:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.2.11
+  node9:
+    image: p2p-test
+    container_name: p2p-n21-tree-node9
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.12", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node9", "--log-level", "warn", "--bootstrap", "172.29.1.14:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.2.12
+  node10:
+    image: p2p-test
+    container_name: p2p-n21-tree-node10
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.13", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node10", "--log-level", "warn", "--bootstrap", "172.29.1.14:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.2.13
+  node11:
+    image: p2p-test
+    container_name: p2p-n21-tree-node11
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.14", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node11", "--log-level", "warn", "--bootstrap", "172.29.1.15:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.2.14
+  node12:
+    image: p2p-test
+    container_name: p2p-n21-tree-node12
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.15", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node12", "--log-level", "warn", "--bootstrap", "172.29.1.15:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.2.15
+  node13:
+    image: p2p-test
+    container_name: p2p-n21-tree-node13
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.2.16", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node13", "--log-level", "warn", "--bootstrap", "172.29.1.16:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.2.16
+  node14:
+    image: p2p-test
+    container_name: p2p-n21-tree-node14
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.10", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node14", "--log-level", "warn", "--bootstrap", "172.29.1.16:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.3.10
+  node15:
+    image: p2p-test
+    container_name: p2p-n21-tree-node15
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.11", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node15", "--log-level", "warn", "--bootstrap", "172.29.2.10:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.3.11
+  node16:
+    image: p2p-test
+    container_name: p2p-n21-tree-node16
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.12", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node16", "--log-level", "warn", "--bootstrap", "172.29.2.10:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.3.12
+  node17:
+    image: p2p-test
+    container_name: p2p-n21-tree-node17
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.13", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node17", "--log-level", "warn", "--bootstrap", "172.29.2.11:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.3.13
+  node18:
+    image: p2p-test
+    container_name: p2p-n21-tree-node18
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.14", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node18", "--log-level", "warn", "--bootstrap", "172.29.2.11:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.3.14
+  node19:
+    image: p2p-test
+    container_name: p2p-n21-tree-node19
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.15", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node19", "--log-level", "warn", "--bootstrap", "172.29.2.12:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.3.15
+  node20:
+    image: p2p-test
+    container_name: p2p-n21-tree-node20
+    entrypoint: ["/app/build/p2p_node"]
+    command: ["--config", "/app/config/n21.toml", "--address", "0.0.0.0", "--advertise", "172.29.3.16", "--port", "9000", "--control-port", "19000", "--data-dir", "/tmp/n21_tree_node20", "--log-level", "warn", "--bootstrap", "172.29.2.12:9000"]
+    networks:
+      p2p_n21_tree_net:
+        ipv4_address: 172.29.3.16
+
+networks:
+  p2p_n21_tree_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.0.0/16

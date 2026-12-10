@@ -1,0 +1,85 @@
+{
+  "active_buckets": [
+    {
+      "bucket_index": 250,
+      "contacts": [
+        {
+          "host": "172.29.3.15",
+          "node_id": "5d7888d04356432d615c6fa1567c89c1eec9cea83a4c9f8d6aa72e4f9de88bc6",
+          "port": 9000
+        }
+      ],
+      "replacements": 0,
+      "size": 1
+    },
+    {
+      "bucket_index": 252,
+      "contacts": [
+        {
+          "host": "172.29.1.16",
+          "node_id": "436258987efd3672addcce8ad3cc00cdd4e67ad051e69f6c6a71df00c00a0ad3",
+          "port": 9000
+        }
+      ],
+      "replacements": 0,
+      "size": 1
+    },
+    {
+      "bucket_index": 253,
+      "contacts": [
+        {
+          "host": "172.29.2.16",
+          "node_id": "7ccafba4d11f7433b4389dd189a78839434d1155fbc52e0a1b5cfb98f4628f9c",
+          "port": 9000
+        },
+        {
+          "host": "172.29.3.13",
+          "node_id": "7b6d2373de5286d650506d6f7e2b5c7802986983c25938a8bcb266bcb9bc65c0",
+          "port": 9000
+        },
+        {
+          "host": "172.29.1.14",
+          "node_id": "67970ba894df2a973803cd7d8523abdb63d3282be90a5377c2babccb77aff7f9",
+          "port": 9000
+        },
+        {
+          "host": "172.29.3.11",
+          "node_id": "67906beb4c04cecbe77da956ea7bc4e0829c8c9e5ec08f6be0d36944306d34b5",
+          "port": 9000
+        }
+      ],
+      "replacements": 1,
+      "size": 4
+    },
+    {
+      "bucket_index": 255,
+      "contacts": [
+        {
+          "host": "172.29.1.15",
+          "node_id": "f77bc75503f08ab28904d8596383982f57ff818e5cd2fc7ff8a35699e8c87602",
+          "port": 9000
+        },
+        {
+          "host": "172.29.2.10",
+          "node_id": "f20e729ddee28fee282295b099f843243e40c0cd100a190cdd51e8d61ef6e0c5",
+          "port": 9000
+        },
+        {
+          "host": "172.29.2.13",
+          "node_id": "a2eeccd07fd089162611203b0e308d8f5ade8e639b372aef195aeb8e6d630c93",
+          "port": 9000
+        },
+        {
+          "host": "172.29.2.12",
+          "node_id": "a7462b3bb791876514ebf1a5fd5b914e821834e33fbf8463c1645e24afb9017e",
+          "port": 9000
+        }
+      ],
+      "replacements": 8,
+      "size": 4
+    }
+  ],
+  "k": 4,
+  "local_id": "5ba9510326959907f788a7187852559d35bd6fa52e6b3a5294a8f8e00479cf71",
+  "total_contacts": 10
+}
