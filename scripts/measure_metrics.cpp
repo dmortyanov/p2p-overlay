@@ -50,12 +50,6 @@ config::Config make_node_cfg(uint16_t port, const std::string& data_dir,
 void run_serialization_benchmark(const std::filesystem::path& out_csv) {
     constexpr int ITERS = 10000;
 
-    nlohmann::json ping_j = {
-        {"node_id", NodeID::random().to_hex()},
-        {"public_key", nlohmann::json::binary_t(std::vector<uint8_t>(32, 0xAA))},
-        {"listen_port", 9001}
-    };
-
     dht::FindNodeRequest fn_req{
         .target = NodeID::random(),
         .sender = PeerInfo{NodeID::random(), PeerAddress{"127.0.0.1", 9001}}
@@ -73,7 +67,7 @@ void run_serialization_benchmark(const std::filesystem::path& out_csv) {
     std::ofstream csv(out_csv, std::ios::trunc);
     csv << "message_type,json_bytes,cbor_bytes,size_saving_pct,json_encode_us,cbor_encode_us\n";
 
-    auto measure_msg = [&](const std::string& name, const nlohmann::json& j_obj, const Bytes& cbor_sample) {
+    auto measure_msg = [&](const std::string& name, const nlohmann::json& j_obj) {
         std::string json_str;
         auto t0 = std::chrono::high_resolution_clock::now();
         for (int i = 0; i < ITERS; ++i) {
@@ -91,7 +85,7 @@ void run_serialization_benchmark(const std::filesystem::path& out_csv) {
         double cbor_us = std::chrono::duration<double, std::micro>(t3 - t2).count() / ITERS;
 
         std::size_t jsz = json_str.size();
-        std::size_t csz = cbor_sample.empty() ? cbor_buf.size() : cbor_sample.size();
+        std::size_t csz = cbor_buf.size();
         double saving = 100.0 * (static_cast<double>(jsz) - static_cast<double>(csz)) / static_cast<double>(jsz);
 
         csv << name << "," << jsz << "," << csz << ","
@@ -99,25 +93,28 @@ void run_serialization_benchmark(const std::filesystem::path& out_csv) {
             << std::setprecision(2) << json_us << "," << cbor_us << "\n";
     };
 
-    // Convert binary fields to hex for JSON baseline comparison
-    nlohmann::json ping_json_baseline = {
-        {"node_id", ping_j["node_id"]},
+    // Exact identical nlohmann::json schema/fields measured for both JSON text and CBOR binary
+    nlohmann::json ping_msg = {
+        {"node_id", NodeID::random().to_hex()},
         {"public_key", std::string(64, 'a')},
-        {"listen_port", 9001}
+        {"listen_port", 9001},
+        {"signature", std::string(128, 'b')}
     };
-    measure_msg("PING", ping_json_baseline, nlohmann::json::to_cbor(ping_j));
+    measure_msg("PING", ping_msg);
 
-    nlohmann::json fn_json_baseline = {
+    nlohmann::json fn_msg = {
         {"target", fn_req.target.to_hex()},
-        {"sender_id", fn_req.sender.node_id.to_hex()},
-        {"host", fn_req.sender.address.host},
-        {"port", fn_req.sender.address.port}
+        {"sender", {
+            {"node_id", fn_req.sender.node_id.to_hex()},
+            {"host", fn_req.sender.address.host},
+            {"port", fn_req.sender.address.port}
+        }}
     };
-    measure_msg("FIND_NODE_REQUEST", fn_json_baseline, dht::serialize_find_node_request(fn_req));
+    measure_msg("FIND_NODE_REQUEST", fn_msg);
 
-    nlohmann::json rec_json_baseline = {
+    nlohmann::json rec_msg = {
         {"node_id", rec.node_id.to_hex()},
-        {"public_key", std::string(64, 'b')},
+        {"identity_public_key", std::string(64, 'b')},
         {"addresses", {"127.0.0.1:9001"}},
         {"sequence_number", rec.sequence_number},
         {"issued_at", rec.issued_at},
@@ -125,8 +122,8 @@ void run_serialization_benchmark(const std::filesystem::path& out_csv) {
         {"alias", rec.alias},
         {"signature", std::string(128, 'c')}
     };
-    measure_msg("NodeRecord", rec_json_baseline, rec.to_cbor());
-    std::cout << "[E1-8] Real C++ serialization benchmark written to " << out_csv << "\n";
+    measure_msg("NodeRecord", rec_msg);
+    std::cout << "[E1-8] Real C++ same-schema JSON vs CBOR benchmark written to " << out_csv << "\n";
 }
 
 std::vector<NodeID> run_topology_and_dump(const std::string& name, uint16_t base_port, const std::filesystem::path& out_dir) {

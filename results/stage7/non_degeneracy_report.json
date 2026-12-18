@@ -6,6 +6,7 @@
     "tree",
     "multi-seed"
   ],
+  "network_isolation_note": "N=21 compose topologies use three /24 IP ranges inside one shared /16 bridge (IP diversity only); true L3 subnet isolation is tested separately in subnet_isolation_details with two disconnected bridge networks (172.30.1.0/24 and 172.30.2.0/24).",
   "criteria": {
     "1_no_global_registry": true,
     "2_incomplete_knowledge_ge_80pct": true,
@@ -14,9 +15,11 @@
     "5_bootstrap_seed_kill_survivability": true,
     "6_telemetry_exported": true
   },
+  "all_passed": true,
   "lookup_summary": {
     "total_lookups": 35,
-    "not_in_routing_table_before": 33,
+    "qualifying_multi_hop_unknown_before": 35,
+    "not_in_routing_table_before": 35,
     "multi_hop_count": 35,
     "converged_exact_count": 35
   },
@@ -24,51 +27,59 @@
     "seed_stopped": "node0",
     "resolve_from_node19": {
       "alias": "stage7-service",
-      "duration_ms": 0,
+      "duration_ms": 3000,
       "found": true,
-      "iterations": 1,
-      "node_id": "cec94f940dab2f377d3b2267a85363bff5c1466611bf0c6474d53ab5129418f1",
+      "iterations": 4,
+      "node_id": "616b776844a65bd74b54ffda971ffbe327d3a1faca6dbe0db54ef894b0d89921",
       "sequence_number": 2,
-      "total_rpcs": 3
+      "total_rpcs": 6
     },
     "lookup_node18_from_node5": {
       "closest": [
         {
           "host": "172.29.3.14",
-          "node_id": "d5ef98f02e66c50c2b46e0dfed6b13cded0261045613182d78ff2dd85530ca3b",
+          "node_id": "77b4e07a0eabdc91fad0210642c6a12936ef623a25e26700e7f13091d89f7662",
           "port": 9000
         },
         {
-          "host": "172.29.3.15",
-          "node_id": "d7b10e9a2ad8c5bbd1f1e9a10ae0a03ffd6429190d935c5edf8dc7147ef7b4f4",
-          "port": 9000
-        },
-        {
-          "host": "172.29.1.16",
-          "node_id": "d6fb17b51d791fe3f210bb0415449c766eb8ca921d79590707152d92bbc7ed8b",
+          "host": "172.29.3.10",
+          "node_id": "72264930db3c4f35b495b236b690b112c350fe88e89c26278947a5a5e677ec4a",
           "port": 9000
         },
         {
           "host": "172.29.2.15",
-          "node_id": "cec94f940dab2f377d3b2267a85363bff5c1466611bf0c6474d53ab5129418f1",
+          "node_id": "616b776844a65bd74b54ffda971ffbe327d3a1faca6dbe0db54ef894b0d89921",
+          "port": 9000
+        },
+        {
+          "host": "172.29.3.15",
+          "node_id": "512aa5b23fe4d02091c0acd00eb2a942483201c41c8bc50aae6f82c0b48cac25",
           "port": 9000
         }
       ],
-      "duration_ms": 0,
+      "duration_ms": 2,
       "found_exact": true,
-      "in_routing_table_before": true,
-      "iterations": 4,
+      "in_routing_table_before": false,
+      "iterations": 12,
       "queried_nodes": [
-        "d5ef98f02e66c50c2b46e0dfed6b13cded0261045613182d78ff2dd85530ca3b",
-        "d7b10e9a2ad8c5bbd1f1e9a10ae0a03ffd6429190d935c5edf8dc7147ef7b4f4",
-        "d6fb17b51d791fe3f210bb0415449c766eb8ca921d79590707152d92bbc7ed8b",
-        "cec94f940dab2f377d3b2267a85363bff5c1466611bf0c6474d53ab5129418f1",
-        "c930375e36437bee691b9a0591ac1f829d637ace9281a621e37a785d7561867e",
-        "c80b316d754474fdc48bbc50556f48b538937d77021dfe3f22f6e8d232e26853"
+        "616b776844a65bd74b54ffda971ffbe327d3a1faca6dbe0db54ef894b0d89921",
+        "5f3eca1c464262030e5feafaf37f2252391fbe43d8685a9ea89e360865551a3b",
+        "4a98edf4d76af57fe330fa89f102577895fa486a7b3d8df64ef4ebfa7e674efd",
+        "77b4e07a0eabdc91fad0210642c6a12936ef623a25e26700e7f13091d89f7662",
+        "72264930db3c4f35b495b236b690b112c350fe88e89c26278947a5a5e677ec4a",
+        "512aa5b23fe4d02091c0acd00eb2a942483201c41c8bc50aae6f82c0b48cac25",
+        "31de3ff8e21797c692f5e9cd45ad0a0caa2387fd1d267c022277482b9c169a7c",
+        "e4db368bd90a9e31c46301251c73300327c858f9da0a525736e5064cc86e50e9",
+        "e029b4377b5e617d5c75d6c3d088124593ffa42b10bcff919634f9e491406002",
+        "4dc120620d1f351c82efddbd6021a7a7cc8bac442c729bc5aa47c668eb6878df",
+        "4e9712241d36f2dbd5dd9846d4e3a664e017324ff7751d58cbbc5227848850b7",
+        "4d67c164c394ec9450883ed599d5044e965ae3158ea074d83052d672559bf1dc",
+        "147b4d5c594dd7207e1fc591bea9d3600e52bec56584afdb08e604185ae12bde",
+        "0bd80b1c9d5f89b14430beb31d890446feec62b9b576a769e41dc185a3e10c25"
       ],
       "success": true,
-      "target": "d5ef98f02e66c50c2b46e0dfed6b13cded0261045613182d78ff2dd85530ca3b",
-      "total_rpcs": 6
+      "target": "77b4e07a0eabdc91fad0210642c6a12936ef623a25e26700e7f13091d89f7662",
+      "total_rpcs": 14
     },
     "survivability_passed": true
   },
@@ -79,7 +90,7 @@
     "publish_from_net_a": {
       "acks": 2,
       "alias_key": "593e0d617d33195e1a7d2492d2ceca1b6dea1346d07eabcbc8e0b42007904ac8",
-      "node_key": "ebeae3572ded442486a8e4dfa7cc3962351b63d49d00dee776eb883434491d4f",
+      "node_key": "973559519104881bfbce062a3a3b12b185be52e6c40366ff5e20c6171098c1f0",
       "success": true
     },
     "resolve_from_net_b_via_relay": {
@@ -87,7 +98,7 @@
       "duration_ms": 0,
       "found": true,
       "iterations": 1,
-      "node_id": "7b081f6f4e2ff8ad0d39df9d1a75fd44fcd8d01e715450aa36af95069cd48fa1",
+      "node_id": "5e0f3b041753a848750bbe2c72072291d0f741cf0d081a1521a0b98d99c1070e",
       "sequence_number": 2,
       "total_rpcs": 1
     },

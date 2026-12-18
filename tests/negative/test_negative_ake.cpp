@@ -144,4 +144,37 @@ TEST_CASE("E4-7: Negative AKE Security Tests", "[security][negative][ake][stage4
         // Decryption must fail because Frame header is bound as AAD!
         REQUIRE_FALSE(bob_session.decrypt_frame(frame));
     }
+
+    SECTION("Attack 8: Tampered high-seq packet must NOT advance ReplayCache before AEAD verification") {
+        SecureSession alice_session;
+        SecureSession bob_session;
+
+        auto init = alice_session.initiate_handshake(alice_kp);
+        auto resp = bob_session.process_handshake_init(init, bob_kp);
+        auto comp = alice_session.process_handshake_response(*resp, alice_kp);
+        REQUIRE(bob_session.process_handshake_complete(*comp));
+
+        // 1. Genuine seq=1 packet accepted
+        transport::Frame f1(transport::MessageType::APP_MESSAGE, RequestID::generate());
+        f1.payload = Bytes{0x01, 0x02};
+        REQUIRE(alice_session.encrypt_frame(f1));
+        REQUIRE(bob_session.decrypt_frame(f1));
+
+        // 2. Attacker injects forged frame claiming huge seq=50000 with bad ciphertext/tag
+        transport::Frame forged(transport::MessageType::APP_MESSAGE, RequestID::generate());
+        forged.flags |= transport::FrameFlags::IS_ENCRYPTED;
+        uint64_t fake_seq = 50000;
+        forged.payload.resize(8 + AEAD_TAG_SIZE + 4, 0xCC);
+        for (int i = 7; i >= 0; --i) {
+            forged.payload[i] = static_cast<uint8_t>(fake_seq & 0xFF);
+            fake_seq >>= 8;
+        }
+        REQUIRE_FALSE(bob_session.decrypt_frame(forged));
+
+        // 3. Genuine seq=2 packet from Alice MUST STILL SUCCEED (window was NOT shifted to 50000)
+        transport::Frame f2(transport::MessageType::APP_MESSAGE, RequestID::generate());
+        f2.payload = Bytes{0x03, 0x04};
+        REQUIRE(alice_session.encrypt_frame(f2));
+        REQUIRE(bob_session.decrypt_frame(f2));
+    }
 }

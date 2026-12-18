@@ -380,24 +380,68 @@ def orchestrate():
     # Run isolated subnet test
     iso_report = run_isolated_subnet_test(cwd, stage7_dir)
 
-    # Summarize 6 Non-Degeneracy Criteria
+    # Summarize 6 Non-Degeneracy Criteria honestly from actual runtime artifacts & telemetry
+    qualifying_lookups = [
+        r for r in lookup_data
+        if (not r.get("in_routing_table_before", True))
+        and r.get("iterations", 0) >= 2
+        and r.get("total_rpcs", 0) >= 2
+        and r.get("found_exact", False)
+    ]
     not_known_before = sum(1 for r in lookup_data if not r.get("in_routing_table_before", True))
     multi_hop_cnt = sum(1 for r in lookup_data if r.get("iterations", 0) >= 2 and r.get("total_rpcs", 0) >= 2)
     converged_cnt = sum(1 for r in lookup_data if r.get("found_exact", False))
 
+    # Criterion 1: Verify from compose files that there is no global registry/coord service,
+    # no shared filesystem volume across containers, and each node bootstraps via <= 2 peer seeds
+    no_global_registry_verified = True
+    for topo in TOPOLOGIES:
+        cfile = os.path.join("deploy", f"docker-compose.n21.{topo}.yml")
+        if not os.path.isfile(cfile):
+            no_global_registry_verified = False
+            break
+        with open(cfile, encoding="utf-8") as cf:
+            content = cf.read()
+        if "registry" in content.lower() or "/host_app" in content:
+            no_global_registry_verified = False
+            break
+
+    # Criterion 6: Verify telemetry files actually exist and are non-empty on disk
+    topo_csv = os.path.join(stage7_dir, "topology_comparison.csv")
+    bucket_csv = os.path.join(stage7_dir, "bucket_distribution.csv")
+    lookup_json_path = os.path.join(stage7_dir, "lookup_metrics.json")
+    iso_json_path = os.path.join(stage7_dir, "subnet_isolation_report.json")
+    all_node_jsons_present = all(
+        os.path.isfile(os.path.join(stage7_dir, topo, f"node{i}.json"))
+        and os.path.getsize(os.path.join(stage7_dir, topo, f"node{i}.json")) > 10
+        for topo in TOPOLOGIES for i in range(N)
+    )
+    telemetry_exported_verified = (
+        len(topo_rows) == len(TOPOLOGIES)
+        and len(bucket_rows) == len(TOPOLOGIES) * N
+        and all(os.path.isfile(p) and os.path.getsize(p) > 0 for p in [topo_csv, bucket_csv, lookup_json_path, iso_json_path])
+        and all_node_jsons_present
+    )
+
+    criteria = {
+        "1_no_global_registry": no_global_registry_verified,
+        "2_incomplete_knowledge_ge_80pct": len(topo_rows) == len(TOPOLOGIES) and all(r["incomplete_pct"] >= 80.0 for r in topo_rows),
+        "3_at_least_30_control_lookups": len(qualifying_lookups) >= 30,
+        "4_intermediate_hops_ge_2_rpcs": len(lookup_data) >= 30 and multi_hop_cnt == len(lookup_data),
+        "5_bootstrap_seed_kill_survivability": bool(seed_kill_report.get("survivability_passed", False)),
+        "6_telemetry_exported": telemetry_exported_verified,
+    }
+    all_criteria_passed = all(criteria.values()) and bool(iso_report.get("cross_subnet_via_relay_passed", False))
+
     report = {
         "N": N,
         "topologies_tested": TOPOLOGIES,
-        "criteria": {
-            "1_no_global_registry": True,
-            "2_incomplete_knowledge_ge_80pct": all(r["incomplete_pct"] >= 80.0 for r in topo_rows),
-            "3_at_least_30_control_lookups": len(lookup_data) >= 30 and not_known_before >= 30,
-            "4_intermediate_hops_ge_2_rpcs": multi_hop_cnt == len(lookup_data),
-            "5_bootstrap_seed_kill_survivability": seed_kill_report.get("survivability_passed", False),
-            "6_telemetry_exported": True,
-        },
+        "network_isolation_note": "N=21 compose topologies use three /24 IP ranges inside one shared /16 bridge (IP diversity only); true L3 subnet isolation is tested separately in subnet_isolation_details with two disconnected bridge networks (172.30.1.0/24 and 172.30.2.0/24).",
+        "criteria": criteria,
+        "all_passed": all_criteria_passed,
         "lookup_summary": {
             "total_lookups": len(lookup_data),
+            "qualifying_multi_hop_unknown_before": len(qualifying_lookups),
             "not_in_routing_table_before": not_known_before,
             "multi_hop_count": multi_hop_cnt,
             "converged_exact_count": converged_cnt,
@@ -409,10 +453,10 @@ def orchestrate():
         json.dump(report, f, indent=2)
 
     print("\n" + "=" * 70)
-    print("[STAGE 7 SUMMARY]")
+    print(f"[STAGE 7 SUMMARY] all_passed={all_criteria_passed}")
     print(json.dumps(report["criteria"], indent=2))
     print("=" * 70)
-    return 0
+    return 0 if all_criteria_passed else 1
 
 
 def main():

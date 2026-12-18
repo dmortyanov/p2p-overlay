@@ -27,10 +27,14 @@ uint64_t Tunnel::next_sequence() {
     return sequence_.fetch_add(1);
 }
 
-Bytes Tunnel::wrap_payload(ByteSpan payload) {
+std::pair<uint64_t, Bytes> Tunnel::wrap_payload_with_seq(ByteSpan payload) {
     uint64_t seq = next_sequence();
     touch();
-    return OnionPacket::wrap(payload, hops_, destination_id_, seq);
+    return {seq, OnionPacket::wrap(payload, hops_, destination_id_, seq)};
+}
+
+Bytes Tunnel::wrap_payload(ByteSpan payload) {
+    return wrap_payload_with_seq(payload).second;
 }
 
 void Tunnel::touch() {

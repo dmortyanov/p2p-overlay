@@ -11,6 +11,7 @@
 #include "identity/keypair.hpp"
 
 #include <memory>
+#include <set>
 #include <unordered_map>
 #include <mutex>
 #include <functional>
@@ -80,6 +81,15 @@ public:
     void close_tunnel(const CircuitID& circuit_id,
                       std::function<void(const PeerAddress& target, const TunnelCloseMsg& msg)> send_close_fn = nullptr);
 
+    /// Extract TUNNEL_BUILD message for the next relay hop (if !is_exit and encrypted_payload contains chain).
+    [[nodiscard]] static std::optional<TunnelBuildMsg> extract_next_hop_build(const TunnelBuildMsg& current_msg);
+
+    /// Lookup relay circuit state for forwarding TUNNEL_BUILD_OK / TUNNEL_BUILD_FAIL / TUNNEL_ACK.
+    [[nodiscard]] std::optional<RelayCircuitState> get_relay_circuit(const CircuitID& cid) const;
+
+    /// Fail/abort an unfinished local circuit build (e.g., on timeout or disconnect).
+    void fail_pending_build(const CircuitID& cid, const std::string& reason);
+
     /// Register data handler for messages exiting a tunnel locally.
     void set_data_handler(TunnelDataCallback handler) {
         data_handler_ = std::move(handler);
@@ -99,7 +109,7 @@ private:
         std::vector<TunnelHop> hops;
         NodeID destination;
         std::vector<security::X25519Keypair> ephemeral_keys; // Keypair per hop
-        std::size_t acks_received{0};
+        std::set<uint8_t> acked_hops;
         TunnelBuildCallback callback;
         std::chrono::steady_clock::time_point start_time;
     };

@@ -5,7 +5,7 @@
   "publish_from_net_a": {
     "acks": 2,
     "alias_key": "593e0d617d33195e1a7d2492d2ceca1b6dea1346d07eabcbc8e0b42007904ac8",
-    "node_key": "ebeae3572ded442486a8e4dfa7cc3962351b63d49d00dee776eb883434491d4f",
+    "node_key": "973559519104881bfbce062a3a3b12b185be52e6c40366ff5e20c6171098c1f0",
     "success": true
   },
   "resolve_from_net_b_via_relay": {
@@ -13,7 +13,7 @@
     "duration_ms": 0,
     "found": true,
     "iterations": 1,
-    "node_id": "7b081f6f4e2ff8ad0d39df9d1a75fd44fcd8d01e715450aa36af95069cd48fa1",
+    "node_id": "5e0f3b041753a848750bbe2c72072291d0f741cf0d081a1521a0b98d99c1070e",
     "sequence_number": 2,
     "total_rpcs": 1
   },

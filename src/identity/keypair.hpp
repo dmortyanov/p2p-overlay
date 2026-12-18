@@ -68,6 +68,13 @@ public:
         const uint8_t* message, std::size_t len,
         const std::array<uint8_t, ED25519_PK_SIZE>& public_key);
 
+    /// Convert an Ed25519 public key into a Curve25519/X25519 public key for E2E encryption.
+    [[nodiscard]] static std::optional<std::array<uint8_t, 32>> ed25519_pk_to_x25519(
+        const std::array<uint8_t, ED25519_PK_SIZE>& ed_pk);
+
+    /// Derive this identity's Curve25519/X25519 secret key for E2E decryption.
+    [[nodiscard]] std::optional<std::array<uint8_t, 32>> x25519_secret_key() const;
+
     /// Securely zero out the private key material.
     ~Keypair();
 

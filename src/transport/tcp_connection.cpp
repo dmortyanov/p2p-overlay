@@ -297,6 +297,11 @@ void TcpConnection::process_incoming() {
                     close("Encrypted frame without active secure session");
                     return;
                 }
+            } else if (secure_session_ && secure_session_->is_active()) {
+                spdlog::warn("Rejected unencrypted frame {} on active secure session from {}, closing",
+                             message_type_name(frame.type), remote_endpoint_str());
+                close("Plaintext frame forbidden on active secure session");
+                return;
             }
 
             spdlog::trace("Received frame: type={}, payload={} bytes, from={}",
@@ -341,32 +346,7 @@ bool TcpConnection::send(const Frame& frame) {
         return false;
     }
 
-    if (write_queue_.size() >= max_write_queue_size_) {
-        spdlog::warn("E1-7: Write queue limit ({}) reached for {}, dropping frame {}",
-                     max_write_queue_size_, remote_endpoint_str(), message_type_name(frame.type));
-        return false;
-    }
-
     reset_io_timer();
-
-    Frame to_send = frame;
-    if (secure_session_ && secure_session_->is_active()) {
-        if (!(static_cast<uint16_t>(to_send.flags) & static_cast<uint16_t>(FrameFlags::IS_ENCRYPTED)) &&
-            to_send.type != MessageType::HANDSHAKE_INIT &&
-            to_send.type != MessageType::HANDSHAKE_RESPONSE &&
-            to_send.type != MessageType::HANDSHAKE_COMPLETE) {
-            if (!secure_session_->encrypt_frame(to_send)) {
-                spdlog::warn("Failed to encrypt frame for peer {}", remote_endpoint_str());
-                return false;
-            }
-        }
-    }
-
-    auto data = to_send.serialize();
-    spdlog::trace("Sending frame: type={}, payload={} bytes, to={}",
-                  message_type_name(to_send.type),
-                  to_send.payload.size(),
-                  remote_endpoint_str());
 
     bool start_write = false;
     {
@@ -376,6 +356,25 @@ bool TcpConnection::send(const Frame& frame) {
                          max_write_queue_size_, remote_endpoint_str(), message_type_name(frame.type));
             return false;
         }
+
+        Frame to_send = frame;
+        if (secure_session_ && secure_session_->is_active()) {
+            if (!(static_cast<uint16_t>(to_send.flags) & static_cast<uint16_t>(FrameFlags::IS_ENCRYPTED)) &&
+                to_send.type != MessageType::HANDSHAKE_INIT &&
+                to_send.type != MessageType::HANDSHAKE_RESPONSE &&
+                to_send.type != MessageType::HANDSHAKE_COMPLETE) {
+                if (!secure_session_->encrypt_frame(to_send)) {
+                    spdlog::warn("Failed to encrypt frame for peer {}", remote_endpoint_str());
+                    return false;
+                }
+            }
+        }
+
+        auto data = to_send.serialize();
+        spdlog::trace("Sending frame: type={}, payload={} bytes, to={}",
+                      message_type_name(to_send.type),
+                      to_send.payload.size(),
+                      remote_endpoint_str());
 
         bool was_writing = writing_;
         write_queue_.push(std::move(data));

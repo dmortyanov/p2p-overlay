@@ -169,6 +169,24 @@ Keypair& Keypair::operator=(Keypair&& other) noexcept {
     return *this;
 }
 
+std::optional<std::array<uint8_t, 32>> Keypair::ed25519_pk_to_x25519(
+    const std::array<uint8_t, ED25519_PK_SIZE>& ed_pk) {
+    std::array<uint8_t, 32> x_pk{};
+    if (crypto_sign_ed25519_pk_to_curve25519(x_pk.data(), ed_pk.data()) != 0) {
+        return std::nullopt;
+    }
+    return x_pk;
+}
+
+std::optional<std::array<uint8_t, 32>> Keypair::x25519_secret_key() const {
+    std::array<uint8_t, 32> x_sk{};
+    if (crypto_sign_ed25519_sk_to_curve25519(x_sk.data(), secret_key_.data()) != 0) {
+        sodium_memzero(x_sk.data(), x_sk.size());
+        return std::nullopt;
+    }
+    return x_sk;
+}
+
 } // namespace p2p::identity
 
 // ─── RequestID generation (uses libsodium randomness) ───────────────

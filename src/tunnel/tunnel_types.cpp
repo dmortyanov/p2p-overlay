@@ -139,6 +139,9 @@ Bytes serialize_tunnel_ack(const TunnelAckMsg& msg) {
     j["cid"] = json::binary_t({msg.circuit_id.data.begin(), msg.circuit_id.data.end()});
     j["seq"] = msg.sequence_number;
     j["ok"] = msg.success;
+    if (!msg.failed_hop_id.is_zero()) {
+        j["fhop"] = json::binary_t({msg.failed_hop_id.data.begin(), msg.failed_hop_id.data.end()});
+    }
     return json::to_cbor(j);
 }
 
@@ -153,6 +156,13 @@ bool deserialize_tunnel_ack(ByteSpan payload, TunnelAckMsg& out_msg) {
 
         out_msg.sequence_number = j.at("seq").get<uint64_t>();
         out_msg.success = j.at("ok").get<bool>();
+        out_msg.failed_hop_id = NodeID{};
+        if (j.contains("fhop")) {
+            auto fhop_bin = j.at("fhop").get_binary();
+            if (fhop_bin.size() == NodeID::SIZE) {
+                std::copy_n(fhop_bin.begin(), NodeID::SIZE, out_msg.failed_hop_id.data.begin());
+            }
+        }
         return true;
     } catch (...) {
         return false;

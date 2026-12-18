@@ -27,6 +27,7 @@
 #include <iostream>
 #include <fstream>
 #include <filesystem>
+#include <mutex>
 #include <thread>
 #include <chrono>
 #include <memory>
@@ -82,6 +83,9 @@ void setup_logging(const std::string& level) {
 
     spdlog::set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] [%t] %v");
 }
+
+std::mutex g_recv_msgs_mutex;
+std::vector<nlohmann::json> g_recv_msgs;
 
 void start_control_server(p2p::Node& node,
                           std::shared_ptr<asio::ip::tcp::acceptor> acceptor) {
@@ -211,10 +215,54 @@ void start_control_server(p2p::Node& node,
                             if (rec) {
                                 resp["node_id"] = rec->node_id.to_hex();
                                 resp["alias"] = rec->alias;
+                                resp["sequence_number"] = rec->sequence_number;
                             }
                             reply(resp.dump());
                         });
                     }
+                } else if (cmd == "send_message") {
+                    p2p::NodeID dst;
+                    std::string to_hex = req.value("to", "");
+                    std::string text = req.value("text", "");
+                    bool via_tunnel = req.value("via_tunnel", true);
+                    if (!p2p::NodeID::from_hex(to_hex, dst)) {
+                        reply(nlohmann::json({{"ok", false}, {"error", "invalid destination hex"}}).dump());
+                    } else {
+                        auto cb = [reply](bool ok, const std::string& err) {
+                            reply(nlohmann::json({{"ok", ok}, {"error", err}}).dump());
+                        };
+                        if (via_tunnel) {
+                            node.send_message_via_tunnel(dst, text, cb);
+                        } else {
+                            node.send_message(dst, text, cb);
+                        }
+                    }
+                } else if (cmd == "messages") {
+                    std::lock_guard<std::mutex> lock(g_recv_msgs_mutex);
+                    nlohmann::json resp;
+                    resp["count"] = g_recv_msgs.size();
+                    resp["messages"] = g_recv_msgs;
+                    reply(resp.dump());
+                } else if (cmd == "tunnels") {
+                    auto ts = node.tunnel_manager().pool()->all_tunnels();
+                    nlohmann::json arr = nlohmann::json::array();
+                    for (const auto& t : ts) {
+                        nlohmann::json hops = nlohmann::json::array();
+                        for (const auto& h : t->hops()) {
+                            hops.push_back({
+                                {"node_id", h.node_id.to_hex()},
+                                {"host", h.address.host},
+                                {"port", h.address.port}
+                            });
+                        }
+                        arr.push_back({
+                            {"circuit_id", t->circuit_id().to_hex()},
+                            {"destination", t->destination_id().to_hex()},
+                            {"hops", hops},
+                            {"active", t->state() == p2p::tunnel::TunnelState::ACTIVE}
+                        });
+                    }
+                    reply(nlohmann::json({{"tunnels", arr}}).dump());
                 } else {
                     reply(nlohmann::json({{"error", "unknown cmd"}}).dump());
                 }
@@ -315,6 +363,18 @@ int main(int argc, char* argv[]) {
         std::signal(SIGTERM, signal_handler);
 
         node.start();
+
+        node.message_service().set_on_message([](const p2p::app::AppMessage& msg) {
+            std::lock_guard<std::mutex> lock(g_recv_msgs_mutex);
+            g_recv_msgs.push_back({
+                {"msg_id", msg.msg_id.to_hex()},
+                {"sender_id", msg.sender_id.to_hex()},
+                {"text", msg.text},
+                {"timestamp", msg.timestamp}
+            });
+            spdlog::info("Control log: delivered APP_MESSAGE from {} ({} bytes)",
+                         msg.sender_id.to_short_hex(), msg.text.size());
+        });
 
         std::shared_ptr<asio::ip::tcp::acceptor> ctrl_acceptor;
         if (control_port > 0) {

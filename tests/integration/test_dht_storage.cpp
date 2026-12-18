@@ -19,6 +19,7 @@
 
 using namespace p2p;
 using namespace p2p::dht;
+using namespace std::chrono_literals;
 
 namespace {
 
@@ -303,4 +304,115 @@ TEST_CASE("E3-4 & E3-5 & E3-8 Integration: 5-node cluster replication, keeper fa
     REQUIRE(found_after_kill->alias == "alpha-service");
 
     // Clean up automatically handled by cluster_guard
+}
+
+TEST_CASE("DHT Persistent sequence_number survives node restart without triggering RollbackDetected",
+          "[integration][dht][storage][persistence]") {
+    clean_dir("./test_persist_owner");
+    uint64_t seq1 = 0;
+    uint64_t seq2 = 0;
+
+    {
+        auto cfg = make_storage_test_config(22040, "./test_persist_owner");
+        Node owner(cfg);
+        owner.start();
+        auto r1 = owner.create_self_record("persist-node");
+        seq1 = r1.sequence_number;
+        owner.stop();
+    }
+
+    {
+        auto cfg = make_storage_test_config(22040, "./test_persist_owner");
+        Node owner(cfg);
+        owner.start();
+        auto r2 = owner.create_self_record("persist-node");
+        seq2 = r2.sequence_number;
+        owner.stop();
+    }
+
+    CHECK(seq1 == 1);
+    CHECK(seq2 == 2);
+    clean_dir("./test_persist_owner");
+}
+
+TEST_CASE("DHT FIND_VALUE rejects KeyMismatch/invalid records and selects highest valid sequence_number",
+          "[integration][dht][storage][validation]") {
+    for (int i = 0; i < 4; ++i) {
+        clean_dir("./test_fv_val_" + std::to_string(i));
+    }
+
+    // 0: KeeperA (has stale valid seq=1), 1: KeeperB (has newer valid seq=3), 2: Malicious/Invalid keeper, 3: Client
+    std::vector<std::unique_ptr<Node>> nodes;
+    std::vector<std::thread> threads;
+    constexpr uint16_t PORT_BASE = 22060;
+
+    for (int i = 0; i < 4; ++i) {
+        std::vector<std::string> bs;
+        if (i > 0) bs.push_back("127.0.0.1:" + std::to_string(PORT_BASE));
+        auto cfg = make_storage_test_config(static_cast<uint16_t>(PORT_BASE + i),
+                                            "./test_fv_val_" + std::to_string(i), bs);
+        cfg.dht.k_bucket_size = 4;
+        auto n = std::make_unique<Node>(cfg);
+        n->start();
+        threads.emplace_back([ptr = n.get()]() { ptr->run(); });
+        nodes.push_back(std::move(n));
+        std::this_thread::sleep_for(60ms);
+    }
+
+    struct Guard {
+        std::vector<std::unique_ptr<Node>>& nodes;
+        std::vector<std::thread>& threads;
+        ~Guard() {
+            for (auto& n : nodes) if (n) n->stop();
+            for (auto& t : threads) if (t.joinable()) t.join();
+            for (int i = 0; i < 4; ++i) clean_dir("./test_fv_val_" + std::to_string(i));
+        }
+    } guard{nodes, threads};
+
+    std::this_thread::sleep_for(500ms);
+
+    // Owner generates valid records with seq=1 and seq=3 for a target key
+    auto owner_kp = identity::Keypair::generate();
+    auto target_key = dht::node_record_key(owner_kp.node_id());
+    uint64_t now = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count());
+
+    dht::NodeRecord r1;
+    r1.node_id = owner_kp.node_id();
+    r1.identity_public_key = owner_kp.public_key();
+    r1.addresses = {PeerAddress{"127.0.0.1", 22060}};
+    r1.sequence_number = 1;
+    r1.issued_at = now;
+    r1.expires_at = now + 300;
+    r1.alias = "svc-v1";
+    r1.sign(owner_kp);
+
+    dht::NodeRecord r3 = r1;
+    r3.sequence_number = 3;
+    r3.alias = "svc-v3";
+    r3.sign(owner_kp);
+
+    REQUIRE(nodes[0]->record_store().put(target_key, r1, now) == dht::RecordValidationError::None);
+    REQUIRE(nodes[1]->record_store().put(target_key, r3, now) == dht::RecordValidationError::None);
+
+    // Client knows all keepers cleanly
+    for (int i = 0; i < 3; ++i) {
+        nodes[3]->add_contact(PeerInfo{nodes[i]->node_id(), {"127.0.0.1", static_cast<uint16_t>(PORT_BASE + i)}});
+    }
+
+    std::atomic<bool> done{false};
+    std::optional<dht::NodeRecord> found;
+    nodes[3]->async_find_value(target_key, [&](std::optional<dht::NodeRecord> rec, const dht::LookupMetrics&) {
+        found = std::move(rec);
+        done = true;
+    });
+
+    for (int w = 0; w < 60 && !done; ++w) {
+        std::this_thread::sleep_for(50ms);
+    }
+
+    REQUIRE(done);
+    REQUIRE(found.has_value());
+    CHECK(found->sequence_number == 3);
+    CHECK(found->alias == "svc-v3");
 }

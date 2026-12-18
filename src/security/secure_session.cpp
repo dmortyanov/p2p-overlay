@@ -281,8 +281,8 @@ bool SecureSession::decrypt_frame(transport::Frame& frame) {
         seq = (seq << 8) | frame.payload[i];
     }
 
-    // Anti-replay check
-    if (!replay_cache_.update_and_check(seq)) {
+    // Read-only anti-replay pre-check (does not advance window on forged/tampered packets)
+    if (!replay_cache_.check(seq)) {
         spdlog::warn("Replay detected or packet too old for seq={}", seq);
         return false;
     }
@@ -298,6 +298,12 @@ bool SecureSession::decrypt_frame(transport::Frame& frame) {
 
     if (!plaintext) {
         spdlog::warn("AEAD authentication failed (tampered ciphertext, corrupted tag, or invalid AAD)");
+        return false;
+    }
+
+    // Commit sequence number into anti-replay window ONLY after AEAD tag passes
+    if (!replay_cache_.update_and_check(seq)) {
+        spdlog::warn("Replay detected during commit for seq={}", seq);
         return false;
     }
 

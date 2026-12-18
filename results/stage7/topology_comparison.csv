@@ -1,5 +1,5 @@
 topology,nodes,connected_nodes,min_contacts,max_contacts,avg_contacts,nodes_lt_N_minus_1,incomplete_pct,distinct_24_subnets
-star,21,21,11,13,12.33,21,100.0,3
-ring,21,21,10,14,12.05,21,100.0,3
-tree,21,21,8,15,11.52,21,100.0,3
-multi-seed,21,21,10,15,12.19,21,100.0,3
+star,21,21,10,15,12.67,21,100.0,3
+ring,21,21,8,16,12.81,21,100.0,3
+tree,21,21,11,16,12.86,21,100.0,3
+multi-seed,21,21,10,16,12.67,21,100.0,3

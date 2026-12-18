@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <fstream>
 
 namespace p2p {
 
@@ -34,6 +35,7 @@ void Node::start() {
     auto data_dir = std::filesystem::path(config_.node.data_dir);
     keypair_ = std::make_unique<identity::Keypair>(
         identity::Keypair::load_or_generate(data_dir));
+    load_record_seq();
 
     // Initialize Kademlia routing table
     routing_table_ = std::make_unique<dht::RoutingTable>(
@@ -53,7 +55,8 @@ void Node::start() {
     // Initialize Application Services (Stage 6)
     auto download_dir = data_dir / "downloads";
     file_transfer_manager_ = std::make_unique<app::FileTransferManager>(download_dir);
-    message_service_ = std::make_unique<app::MessageService>(node_id());
+    message_service_ = std::make_unique<app::MessageService>(node_id(), 1000, keypair_.get());
+    cache_peer_pubkey(node_id(), keypair_->public_key());
 
     spdlog::info("═══════════════════════════════════════════════");
     spdlog::info("  P2P Overlay Node starting");
@@ -92,11 +95,13 @@ void Node::start() {
                     return;
                 }
                 register_connection(conn);
-                send_ping(conn, std::nullopt, [this, host, port](bool ok) {
+                send_ping(conn, std::nullopt, [this, conn, host, port](bool ok) {
                     if (ok) {
                         has_bootstrapped_ = true;
-                        spdlog::info("Bootstrap peer {}:{} verified; triggering self-lookup", host, port);
-                        async_lookup(node_id(), [](const std::vector<PeerInfo>&, const dht::LookupMetrics&) {});
+                        spdlog::info("Bootstrap peer {}:{} verified; establishing AKE & triggering self-lookup", host, port);
+                        initiate_handshake(conn, [this](bool /*ake_ok*/) {
+                            async_lookup(node_id(), [](const std::vector<PeerInfo>&, const dht::LookupMetrics&) {});
+                        });
                     }
                 });
             });
@@ -196,7 +201,96 @@ transport::Frame Node::make_frame(transport::MessageType type, const RequestID& 
     return f;
 }
 
-// ─── Connect to peer (Async E1-3) ───────────────────────────────────
+// ─── Helpers (Identity cache, seq persistence, AKE connect) ─────────
+
+void Node::load_record_seq() {
+    auto seq_path = std::filesystem::path(config_.node.data_dir) / "record_seq.dat";
+    std::ifstream ifs(seq_path);
+    uint64_t persisted = 0;
+    if (ifs && (ifs >> persisted)) {
+        record_seq_ = persisted;
+        spdlog::debug("Loaded persistent record_seq={} from {}", record_seq_, seq_path.string());
+    }
+}
+
+void Node::save_record_seq() const {
+    try {
+        auto dir = std::filesystem::path(config_.node.data_dir);
+        std::filesystem::create_directories(dir);
+        auto seq_path = dir / "record_seq.dat";
+        std::ofstream ofs(seq_path, std::ios::trunc);
+        if (ofs) {
+            ofs << record_seq_ << "\n";
+        }
+    } catch (const std::exception& e) {
+        spdlog::warn("Failed to persist record_seq: {}", e.what());
+    }
+}
+
+void Node::cache_peer_pubkey(const NodeID& id,
+                             const std::array<uint8_t, identity::ED25519_PK_SIZE>& pk) {
+    if (!identity::verify_node_id(id, pk)) {
+        return;
+    }
+    std::lock_guard lock(pubkeys_mutex_);
+    peer_pubkeys_[id] = pk;
+}
+
+std::optional<std::array<uint8_t, identity::ED25519_PK_SIZE>>
+Node::get_peer_pubkey(const NodeID& id) const {
+    std::lock_guard lock(pubkeys_mutex_);
+    auto it = peer_pubkeys_.find(id);
+    if (it != peer_pubkeys_.end()) {
+        return it->second;
+    }
+    return std::nullopt;
+}
+
+void Node::ensure_secure_connection(const std::optional<NodeID>& target_id,
+                                    const PeerAddress& address,
+                                    std::function<void(transport::TcpConnection::Ptr)> callback) {
+    if (target_id && !target_id->is_zero()) {
+        auto existing = get_connection_to(*target_id);
+        if (existing && existing->is_open()) {
+            if (existing->secure_session() && existing->secure_session()->is_active()) {
+                if (callback) callback(existing);
+                return;
+            }
+            initiate_handshake(existing, [existing, callback](bool ok) {
+                if (callback) callback(ok ? existing : nullptr);
+            }, target_id);
+            return;
+        }
+    }
+
+    if (address.host.empty() || address.port == 0) {
+        if (callback) callback(nullptr);
+        return;
+    }
+
+    transport::TcpConnection::async_connect(
+        io_, address.host, address.port,
+        std::chrono::milliseconds(config_.transport.connect_timeout_ms),
+        [this, target_id, callback](transport::TcpConnection::Ptr conn) {
+            if (!conn) {
+                if (callback) callback(nullptr);
+                return;
+            }
+            register_connection(conn);
+            send_ping(conn, target_id, [this, conn, target_id, callback](bool ping_ok) {
+                if (!ping_ok) {
+                    conn->close("PING verification failed");
+                    if (callback) callback(nullptr);
+                    return;
+                }
+                initiate_handshake(conn, [conn, callback](bool ake_ok) {
+                    if (callback) callback(ake_ok ? conn : nullptr);
+                }, target_id);
+            });
+        });
+}
+
+// ─── Connect to peer (Async E1-3 + AKE) ─────────────────────────────
 
 void Node::connect_to_peer(const std::string& host, uint16_t port) {
     spdlog::info("Connecting asynchronously to peer {}:{}...", host, port);
@@ -210,7 +304,18 @@ void Node::connect_to_peer(const std::string& host, uint16_t port) {
                 return;
             }
             register_connection(conn);
-            send_ping(conn);
+            send_ping(conn, std::nullopt, [this, conn, host, port](bool ok) {
+                if (!ok) {
+                    spdlog::warn("Peer {}:{} failed signed PING verification", host, port);
+                    conn->close("Signed PING verification failed");
+                    return;
+                }
+                initiate_handshake(conn, [host, port](bool ake_ok) {
+                    if (!ake_ok) {
+                        spdlog::warn("AKE handshake failed with {}:{}", host, port);
+                    }
+                });
+            });
         });
 }
 
@@ -372,6 +477,21 @@ void Node::on_frame(transport::TcpConnection::Ptr conn,
         }
     }
 
+    // Require active AKE session for protected tunnel and application messages
+    bool is_protected_type =
+        frame.type == MessageType::TUNNEL_BUILD || frame.type == MessageType::TUNNEL_BUILD_OK ||
+        frame.type == MessageType::TUNNEL_BUILD_FAIL || frame.type == MessageType::TUNNEL_DATA ||
+        frame.type == MessageType::TUNNEL_ACK || frame.type == MessageType::TUNNEL_CLOSE ||
+        frame.type == MessageType::APP_MESSAGE || frame.type == MessageType::APP_ACK ||
+        frame.type == MessageType::APP_FILE_META || frame.type == MessageType::APP_FILE_BLOCK ||
+        frame.type == MessageType::APP_FILE_ACK || frame.type == MessageType::APP_FILE_COMPLETE;
+    if (is_protected_type && (!conn->secure_session() || !conn->secure_session()->is_active())) {
+        spdlog::warn("Rejected protected frame {} without active AKE session from {}",
+                     message_type_name(frame.type), conn->remote_endpoint_str());
+        conn->close("Active AKE session required for protected frames");
+        return;
+    }
+
     switch (frame.type) {
         case MessageType::PING: {
             // E2-2: Strict validation of claimed NodeID against public key
@@ -435,8 +555,9 @@ void Node::on_frame(transport::TcpConnection::Ptr conn,
                     break;
                 }
 
-                // VALIDATION PASSED: Now and only now set peer_id, add contact, send PONG
+                // VALIDATION PASSED: Now and only now set peer_id, cache pubkey, add contact, send PONG
                 conn->set_peer_id(peer_id);
+                cache_peer_pubkey(peer_id, pk);
                 spdlog::info("PING from verified NodeID={}", peer_id.to_short_hex());
 
                 PeerInfo peer{
@@ -568,6 +689,7 @@ void Node::on_frame(transport::TcpConnection::Ptr conn,
 
                 // VALIDATION PASSED
                 conn->set_peer_id(peer_id);
+                cache_peer_pubkey(peer_id, pk);
                 spdlog::info("PONG from verified NodeID={}", peer_id.to_short_hex());
 
                 PeerInfo peer{
@@ -658,7 +780,9 @@ void Node::on_frame(transport::TcpConnection::Ptr conn,
                     req.key, req.record, now,
                     static_cast<std::size_t>(config_.dht.max_record_size));
                 bool ok = (err == dht::RecordValidationError::None);
-                if (!ok) {
+                if (ok) {
+                    cache_peer_pubkey(req.record.node_id, req.record.identity_public_key);
+                } else {
                     spdlog::warn("STORE_REQUEST rejected: {}", dht::record_validation_error_name(err));
                 }
 
@@ -738,10 +862,17 @@ void Node::on_frame(transport::TcpConnection::Ptr conn,
         case MessageType::HANDSHAKE_INIT: {
             security::HandshakeInit init;
             if (security::deserialize_handshake_init(frame.payload, init)) {
+                if (conn->peer_id() && *conn->peer_id() != init.node_id) {
+                    spdlog::warn("HANDSHAKE_INIT claimed NodeID {} mismatches verified connection NodeID {}",
+                                 init.node_id.to_short_hex(), conn->peer_id()->to_short_hex());
+                    conn->close("HANDSHAKE_INIT NodeID mismatch with connection identity");
+                    break;
+                }
                 spdlog::info("Received HANDSHAKE_INIT from claimed NodeID={}", init.node_id.to_short_hex());
                 auto session = std::make_shared<security::SecureSession>();
                 auto resp = session->process_handshake_init(init, *keypair_);
                 if (resp) {
+                    cache_peer_pubkey(init.node_id, init.identity_public_key);
                     conn->set_secure_session(session);
                     auto resp_payload = security::serialize_handshake_response(*resp);
                     auto resp_frame = make_frame(MessageType::HANDSHAKE_RESPONSE, frame.request_id);
@@ -797,6 +928,48 @@ void Node::on_frame(transport::TcpConnection::Ptr conn,
                     ok_frame.flags |= FrameFlags::IS_RESPONSE;
                     ok_frame.payload = std::move(ok_payload);
                     conn->send(ok_frame);
+
+                    // Forward remaining hop chain to next relay over real network
+                    if (build_msg.hop_index + 1 < build_msg.total_hops) {
+                        auto next_build = tunnel::TunnelManager::extract_next_hop_build(build_msg);
+                        if (!next_build) {
+                            tunnel::TunnelBuildFailMsg fail;
+                            fail.circuit_id = build_msg.circuit_id;
+                            fail.hop_index = static_cast<uint8_t>(build_msg.hop_index + 1);
+                            fail.reason = "Missing next hop build descriptor in chain";
+                            auto fail_frame = make_frame(MessageType::TUNNEL_BUILD_FAIL, RequestID::generate());
+                            fail_frame.payload = tunnel::serialize_tunnel_build_fail(fail);
+                            conn->send(fail_frame);
+                        } else {
+                            auto next_id = build_msg.next_hop_node_id;
+                            auto next_addr = build_msg.next_hop_address;
+                            auto cid = build_msg.circuit_id;
+                            auto prev_conn = conn;
+                            ensure_secure_connection(next_id, next_addr,
+                                [this, prev_conn, cid, next_build = std::move(*next_build), next_id](transport::TcpConnection::Ptr next_conn) {
+                                    if (next_conn && next_conn->is_open()) {
+                                        auto fwd = make_frame(MessageType::TUNNEL_BUILD, RequestID::generate());
+                                        fwd.payload = tunnel::serialize_tunnel_build(next_build);
+                                        next_conn->send(fwd);
+                                        spdlog::debug("Forwarded TUNNEL_BUILD circuit {} hop {}/{} to {}",
+                                                      cid.to_short_hex(), next_build.hop_index + 1,
+                                                      next_build.total_hops, next_id.to_short_hex());
+                                    } else {
+                                        spdlog::warn("TUNNEL_BUILD forward failed: next relay {} unreachable",
+                                                     next_id.to_short_hex());
+                                        if (prev_conn && prev_conn->is_open()) {
+                                            tunnel::TunnelBuildFailMsg fail;
+                                            fail.circuit_id = cid;
+                                            fail.hop_index = next_build.hop_index;
+                                            fail.reason = "Next relay unreachable during TUNNEL_BUILD";
+                                            auto fail_frame = make_frame(MessageType::TUNNEL_BUILD_FAIL, RequestID::generate());
+                                            fail_frame.payload = tunnel::serialize_tunnel_build_fail(fail);
+                                            prev_conn->send(fail_frame);
+                                        }
+                                    }
+                                });
+                        }
+                    }
                 } else {
                     auto fail_payload = tunnel::serialize_tunnel_build_fail(std::get<tunnel::TunnelBuildFailMsg>(res));
                     auto fail_frame = make_frame(MessageType::TUNNEL_BUILD_FAIL, frame.request_id);
@@ -813,8 +986,27 @@ void Node::on_frame(transport::TcpConnection::Ptr conn,
         case MessageType::TUNNEL_BUILD_OK: {
             tunnel::TunnelBuildOkMsg ok_msg;
             if (tunnel::deserialize_tunnel_build_ok(frame.payload, ok_msg)) {
-                NodeID sender_id = conn->peer_id().value_or(NodeID{});
-                tunnel_manager_->handle_tunnel_build_ok(sender_id, ok_msg);
+                auto rstate = tunnel_manager_->get_relay_circuit(ok_msg.circuit_id);
+                if (rstate && ok_msg.hop_index > rstate->hop_index && !rstate->prev_hop_node_id.is_zero()) {
+                    // Intermediate relay: forward TUNNEL_BUILD_OK back toward initiator
+                    auto prev_conn = get_connection_to(rstate->prev_hop_node_id);
+                    if (prev_conn && prev_conn->is_open()) {
+                        auto fwd = make_frame(MessageType::TUNNEL_BUILD_OK, RequestID::generate());
+                        fwd.payload = frame.payload;
+                        prev_conn->send(fwd);
+                    }
+                } else {
+                    NodeID sender_id = conn->peer_id().value_or(NodeID{});
+                    tunnel_manager_->handle_tunnel_build_ok(sender_id, ok_msg);
+                    if (tunnel_manager_->pool()->get_tunnel(ok_msg.circuit_id)) {
+                        std::lock_guard lock(build_timers_mutex_);
+                        auto it = build_timers_.find(ok_msg.circuit_id);
+                        if (it != build_timers_.end()) {
+                            it->second->cancel();
+                            build_timers_.erase(it);
+                        }
+                    }
+                }
             }
             break;
         }
@@ -822,8 +1014,26 @@ void Node::on_frame(transport::TcpConnection::Ptr conn,
         case MessageType::TUNNEL_BUILD_FAIL: {
             tunnel::TunnelBuildFailMsg fail_msg;
             if (tunnel::deserialize_tunnel_build_fail(frame.payload, fail_msg)) {
-                NodeID sender_id = conn->peer_id().value_or(NodeID{});
-                tunnel_manager_->handle_tunnel_build_fail(sender_id, fail_msg);
+                auto rstate = tunnel_manager_->get_relay_circuit(fail_msg.circuit_id);
+                if (rstate && fail_msg.hop_index > rstate->hop_index && !rstate->prev_hop_node_id.is_zero()) {
+                    auto prev_conn = get_connection_to(rstate->prev_hop_node_id);
+                    if (prev_conn && prev_conn->is_open()) {
+                        auto fwd = make_frame(MessageType::TUNNEL_BUILD_FAIL, RequestID::generate());
+                        fwd.payload = frame.payload;
+                        prev_conn->send(fwd);
+                    }
+                } else {
+                    {
+                        std::lock_guard lock(build_timers_mutex_);
+                        auto it = build_timers_.find(fail_msg.circuit_id);
+                        if (it != build_timers_.end()) {
+                            it->second->cancel();
+                            build_timers_.erase(it);
+                        }
+                    }
+                    NodeID sender_id = conn->peer_id().value_or(NodeID{});
+                    tunnel_manager_->handle_tunnel_build_fail(sender_id, fail_msg);
+                }
             }
             break;
         }
@@ -835,40 +1045,149 @@ void Node::on_frame(transport::TcpConnection::Ptr conn,
                 auto peeled = tunnel_manager_->handle_tunnel_data(sender_id, data_msg);
                 if (peeled) {
                     if (!peeled->is_terminal) {
-                        // Forward to next relay
-                        connect_to_peer(peeled->next_hop_address.host, peeled->next_hop_address.port);
-                        auto next_conn = get_connection_to(peeled->next_hop_node_id);
-                        if (!next_conn) {
-                            // Find connection by address
-                            std::lock_guard<std::mutex> lock(conns_mutex_);
-                            for (auto& c : connections_) {
-                                if (c->remote_endpoint_str().find(peeled->next_hop_address.host) != std::string::npos) {
-                                    next_conn = c;
+                        // Forward peeled onion layer to next relay asynchronously over AKE session
+                        auto cid = data_msg.circuit_id;
+                        auto seq = data_msg.sequence_number;
+                        auto next_id = peeled->next_hop_node_id;
+                        auto next_addr = peeled->next_hop_address;
+                        auto peeled_payload = std::move(peeled->payload);
+                        auto prev_conn = conn;
+                        auto req_id = frame.request_id;
+                        ensure_secure_connection(next_id, next_addr,
+                            [this, prev_conn, cid, seq, next_id, peeled_payload = std::move(peeled_payload), req_id](transport::TcpConnection::Ptr next_conn) mutable {
+                                if (next_conn && next_conn->is_open()) {
+                                    tunnel::TunnelDataMsg fwd_msg;
+                                    fwd_msg.circuit_id = cid;
+                                    fwd_msg.sequence_number = seq;
+                                    fwd_msg.onion_payload = std::move(peeled_payload);
+                                    auto fwd_frame = make_frame(MessageType::TUNNEL_DATA, RequestID::generate());
+                                    fwd_frame.payload = tunnel::serialize_tunnel_data(fwd_msg);
+                                    next_conn->send(fwd_frame);
+                                } else {
+                                    spdlog::warn("Cannot forward TUNNEL_DATA: next hop {} unreachable",
+                                                 next_id.to_short_hex());
+                                    if (prev_conn && prev_conn->is_open()) {
+                                        tunnel::TunnelAckMsg ack;
+                                        ack.circuit_id = cid;
+                                        ack.sequence_number = seq;
+                                        ack.success = false;
+                                        ack.failed_hop_id = next_id;
+                                        auto ack_frame = make_frame(MessageType::TUNNEL_ACK, req_id);
+                                        ack_frame.payload = tunnel::serialize_tunnel_ack(ack);
+                                        prev_conn->send(ack_frame);
+                                    }
+                                }
+                            });
+                    } else {
+                        // Exit relay (terminal hop)
+                        auto dst_id = peeled->next_hop_node_id;
+                        auto cid = data_msg.circuit_id;
+                        auto seq = data_msg.sequence_number;
+                        auto prev_conn = conn;
+                        auto req_id = frame.request_id;
+
+                        auto send_exit_ack = [this, prev_conn, cid, seq, req_id](bool ok, const NodeID& failed_hop) {
+                            if (prev_conn && prev_conn->is_open()) {
+                                tunnel::TunnelAckMsg ack;
+                                ack.circuit_id = cid;
+                                ack.sequence_number = seq;
+                                ack.success = ok;
+                                ack.failed_hop_id = failed_hop;
+                                auto ack_frame = make_frame(MessageType::TUNNEL_ACK, req_id);
+                                ack_frame.payload = tunnel::serialize_tunnel_ack(ack);
+                                prev_conn->send(ack_frame);
+                            }
+                        };
+
+                        if (!dst_id.is_zero() && dst_id != node_id()) {
+                            // Forward E2E-encrypted inner frame from exit relay R3 -> Dst over AKE
+                            try {
+                                auto env = nlohmann::json::from_cbor(peeled->payload.begin(), peeled->payload.end());
+                                uint8_t inner_type = env.at("type").get<uint8_t>();
+                                auto rid_bin = env.at("rid").get_binary();
+                                auto inner_bin = env.at("payload").get_binary();
+                                if (rid_bin.size() != RequestID::SIZE) {
+                                    send_exit_ack(false, dst_id);
                                     break;
                                 }
+                                RequestID inner_rid;
+                                std::copy_n(rid_bin.begin(), RequestID::SIZE, inner_rid.data.begin());
+                                Bytes inner_payload(inner_bin.begin(), inner_bin.end());
+
+                                PeerAddress hint_addr{};
+                                if (env.contains("dst_h") && env.contains("dst_p")) {
+                                    hint_addr.host = env.at("dst_h").get<std::string>();
+                                    hint_addr.port = env.at("dst_p").get<uint16_t>();
+                                }
+
+                                auto deliver_to_dst = [this, dst_id, inner_type, inner_rid, inner_payload = std::move(inner_payload), send_exit_ack](const PeerAddress& target_addr) mutable {
+                                    ensure_secure_connection(dst_id, target_addr,
+                                        [this, dst_id, inner_type, inner_rid, inner_payload = std::move(inner_payload), send_exit_ack](transport::TcpConnection::Ptr dst_conn) mutable {
+                                            if (!dst_conn || !dst_conn->is_open()) {
+                                                spdlog::warn("Exit relay failed to reach final destination {}", dst_id.to_short_hex());
+                                                send_exit_ack(false, dst_id);
+                                                return;
+                                            }
+                                            auto inner_frame = make_frame(static_cast<MessageType>(inner_type), inner_rid);
+                                            inner_frame.payload = std::move(inner_payload);
+
+                                            auto timer = std::make_shared<asio::steady_timer>(
+                                                io_, std::chrono::milliseconds(config_.transport.io_timeout_ms));
+                                            {
+                                                std::lock_guard lock(pending_mutex_);
+                                                pending_requests_[inner_rid] = [timer, send_exit_ack, dst_id](const transport::Frame& resp_frame) {
+                                                    timer->cancel();
+                                                    app::AppAck aack;
+                                                    bool ok = (resp_frame.type == MessageType::APP_ACK &&
+                                                               app::deserialize_app_ack(resp_frame.payload, aack) &&
+                                                               aack.ok);
+                                                    send_exit_ack(ok, ok ? NodeID{} : dst_id);
+                                                };
+                                            }
+                                            timer->async_wait([this, inner_rid, send_exit_ack, dst_id](const std::error_code& ec) {
+                                                if (!ec) {
+                                                    {
+                                                        std::lock_guard lock(pending_mutex_);
+                                                        pending_requests_.erase(inner_rid);
+                                                    }
+                                                    send_exit_ack(false, dst_id);
+                                                }
+                                            });
+                                            dst_conn->send(inner_frame);
+                                        });
+                                };
+
+                                if (auto direct_dst = get_connection_to(dst_id)) {
+                                    deliver_to_dst(PeerAddress{direct_dst->remote_ip(), direct_dst->remote_port()});
+                                } else if (auto rt_dst = routing_table_->find(dst_id)) {
+                                    deliver_to_dst(rt_dst->address);
+                                } else if (!hint_addr.host.empty() && hint_addr.port > 0) {
+                                    deliver_to_dst(hint_addr);
+                                } else {
+                                    async_find_value(dht::node_record_key(dst_id),
+                                        [this, dst_id, deliver_to_dst, send_exit_ack](std::optional<dht::NodeRecord> rec, const dht::LookupMetrics&) mutable {
+                                            if (rec && !rec->addresses.empty()) {
+                                                deliver_to_dst(rec->addresses.front());
+                                            } else {
+                                                async_lookup(dst_id, [dst_id, deliver_to_dst, send_exit_ack](const std::vector<PeerInfo>& closest, const dht::LookupMetrics&) mutable {
+                                                    for (const auto& p : closest) {
+                                                        if (p.node_id == dst_id) {
+                                                            deliver_to_dst(p.address);
+                                                            return;
+                                                        }
+                                                    }
+                                                    send_exit_ack(false, dst_id);
+                                                });
+                                            }
+                                        });
+                                }
+                            } catch (...) {
+                                send_exit_ack(false, dst_id);
                             }
-                        }
-                        if (next_conn) {
-                            tunnel::TunnelDataMsg fwd_msg;
-                            fwd_msg.circuit_id = data_msg.circuit_id;
-                            fwd_msg.sequence_number = data_msg.sequence_number;
-                            fwd_msg.onion_payload = std::move(peeled->payload);
-                            auto fwd_frame = make_frame(MessageType::TUNNEL_DATA, RequestID::generate());
-                            fwd_frame.payload = tunnel::serialize_tunnel_data(fwd_msg);
-                            next_conn->send(fwd_frame);
                         } else {
-                            spdlog::warn("Cannot forward TUNNEL_DATA: next hop {} unreachable",
-                                         peeled->next_hop_node_id.to_short_hex());
+                            // Local terminal endpoint
+                            send_exit_ack(true, NodeID{});
                         }
-                    } else {
-                        // Terminal hop: send ACK back to previous hop
-                        tunnel::TunnelAckMsg ack;
-                        ack.circuit_id = data_msg.circuit_id;
-                        ack.sequence_number = data_msg.sequence_number;
-                        ack.success = true;
-                        auto ack_frame = make_frame(MessageType::TUNNEL_ACK, frame.request_id);
-                        ack_frame.payload = tunnel::serialize_tunnel_ack(ack);
-                        conn->send(ack_frame);
                     }
                 }
             } else {
@@ -878,7 +1197,55 @@ void Node::on_frame(transport::TcpConnection::Ptr conn,
         }
 
         case MessageType::TUNNEL_ACK: {
-            spdlog::debug("TUNNEL_ACK received from {}", conn->remote_endpoint_str());
+            tunnel::TunnelAckMsg ack;
+            if (tunnel::deserialize_tunnel_ack(frame.payload, ack)) {
+                auto rstate = tunnel_manager_->get_relay_circuit(ack.circuit_id);
+                if (rstate && !rstate->prev_hop_node_id.is_zero()) {
+                    // Intermediate relay: propagate TUNNEL_ACK backward along prev_hop
+                    auto prev_conn = get_connection_to(rstate->prev_hop_node_id);
+                    if (prev_conn && prev_conn->is_open()) {
+                        auto fwd = make_frame(MessageType::TUNNEL_ACK, frame.request_id);
+                        fwd.payload = frame.payload;
+                        prev_conn->send(fwd);
+                    }
+                } else {
+                    // Initiator received end-to-end tunnel ACK / failure notice
+                    std::string key = ack.circuit_id.to_hex() + ":" + std::to_string(ack.sequence_number);
+                    PendingTunnelDelivery delivery;
+                    bool found = false;
+                    {
+                        std::lock_guard lock(tunnel_deliveries_mutex_);
+                        auto it = pending_tunnel_deliveries_.find(key);
+                        if (it != pending_tunnel_deliveries_.end()) {
+                            delivery = std::move(it->second);
+                            pending_tunnel_deliveries_.erase(it);
+                            found = true;
+                        }
+                    }
+                    if (found) {
+                        if (delivery.timer) delivery.timer->cancel();
+                        if (ack.success) {
+                            for (const auto& hid : delivery.circuit_hops) {
+                                tunnel_manager_->profiler()->record_result(hid, true);
+                            }
+                            app::AppAck aack;
+                            aack.msg_id = delivery.app_msg.msg_id;
+                            aack.sender_id = delivery.app_msg.recipient_id;
+                            aack.ok = true;
+                            message_service_->handle_app_ack(aack);
+                        } else {
+                            // Re-insert briefly or directly handle failure recovery
+                            {
+                                std::lock_guard lock(tunnel_deliveries_mutex_);
+                                pending_tunnel_deliveries_[key] = std::move(delivery);
+                            }
+                            handle_tunnel_delivery_failure(
+                                ack.circuit_id, ack.sequence_number,
+                                ack.failed_hop_id, "Relay reported tunnel delivery failure");
+                        }
+                    }
+                }
+            }
             break;
         }
 
@@ -1011,17 +1378,50 @@ void Node::on_frame(transport::TcpConnection::Ptr conn,
 
 void Node::on_disconnect(transport::TcpConnection::Ptr conn,
                           const std::string& reason) {
-    auto peer_str = conn->peer_id()
-        ? conn->peer_id()->to_short_hex()
+    auto peer_id_opt = conn->peer_id();
+    auto peer_str = peer_id_opt
+        ? peer_id_opt->to_short_hex()
         : conn->remote_endpoint_str();
 
     spdlog::info("Disconnected from {}: {}", peer_str, reason);
 
+    // Notify any pending handshake waiters on this connection
+    std::vector<HandshakeWaiter> failed_waiters;
+    {
+        std::lock_guard lock(handshakes_mutex_);
+        auto it = pending_handshakes_.find(conn.get());
+        if (it != pending_handshakes_.end()) {
+            failed_waiters = std::move(it->second);
+            pending_handshakes_.erase(it);
+        }
+    }
+    for (auto& w : failed_waiters) {
+        if (w.callback) w.callback(false);
+    }
+
     // Remove from connections list
-    std::lock_guard lock(conns_mutex_);
-    connections_.erase(
-        std::remove(connections_.begin(), connections_.end(), conn),
-        connections_.end());
+    {
+        std::lock_guard lock(conns_mutex_);
+        connections_.erase(
+            std::remove(connections_.begin(), connections_.end(), conn),
+            connections_.end());
+    }
+
+    // Fail over any in-flight tunnel deliveries whose entry hop disconnected
+    if (peer_id_opt) {
+        std::vector<std::pair<tunnel::CircuitID, uint64_t>> affected;
+        {
+            std::lock_guard lock(tunnel_deliveries_mutex_);
+            for (const auto& [k, del] : pending_tunnel_deliveries_) {
+                if (del.entry_hop_id == *peer_id_opt) {
+                    affected.emplace_back(del.circuit_id, del.sequence_number);
+                }
+            }
+        }
+        for (const auto& [cid, seq] : affected) {
+            handle_tunnel_delivery_failure(cid, seq, *peer_id_opt, "Entry relay disconnected");
+        }
+    }
 }
 
 std::vector<PeerInfo> Node::find_closest_nodes(const NodeID& target, std::size_t count) const {
@@ -1072,20 +1472,35 @@ void Node::async_lookup(const NodeID& target,
     auto initial_candidates = routing_table_->find_closest(target, config_.dht.alpha * 2);
     session->add_candidates(initial_candidates);
 
-    // Recursive step function
+    // Recursive step function (break self-capture cycle cleanly on completion)
+    auto finished = std::make_shared<bool>(false);
     auto step_func = std::make_shared<std::function<void()>>();
-    *step_func = [this, session, callback, step_func]() {
+    *step_func = [this, session, callback, step_func, finished]() {
+        if (*finished) return;
+
         if (session->is_complete()) {
-            if (callback) {
-                callback(session->get_closest(config_.dht.k_bucket_size), session->metrics());
+            *finished = true;
+            auto cb = callback;
+            auto closest = session->get_closest(config_.dht.k_bucket_size);
+            auto metrics = session->metrics();
+            *step_func = nullptr;
+            if (cb) {
+                cb(closest, metrics);
             }
             return;
         }
 
         auto queries = session->pick_next_queries();
         if (queries.empty()) {
-            if (session->in_flight_count() == 0 && callback) {
-                callback(session->get_closest(config_.dht.k_bucket_size), session->metrics());
+            if (session->in_flight_count() == 0 && !*finished) {
+                *finished = true;
+                auto cb = callback;
+                auto closest = session->get_closest(config_.dht.k_bucket_size);
+                auto metrics = session->metrics();
+                *step_func = nullptr;
+                if (cb) {
+                    cb(closest, metrics);
+                }
             }
             return;
         }
@@ -1182,6 +1597,9 @@ std::string Node::export_routing_table_json() const {
 
 void Node::add_contact(const PeerInfo& peer) {
     if (!routing_table_) return;
+    if (tunnel_manager_) {
+        tunnel_manager_->profiler()->register_relay(peer.node_id, peer.address);
+    }
     bool added = routing_table_->add_or_update(peer);
     if (!added) {
         // Bucket is full! (E2-4)
@@ -1245,6 +1663,7 @@ dht::NodeRecord Node::create_self_record(const std::string& alias) {
         }
     };
     rec.sequence_number = ++record_seq_;
+    save_record_seq();
     rec.issued_at = now;
     rec.expires_at = now + config_.dht.record_ttl_sec;
     rec.alias = alias;
@@ -1491,19 +1910,15 @@ void Node::async_find_value(const NodeID& key,
     *step_func = [this, session, key, found_record, finished, callback, step_func]() {
         if (*finished) return;
 
-        if (found_record->has_value()) {
-            *finished = true;
-            session->metrics().success = true;
-            if (callback) {
-                callback(*found_record, session->metrics());
-            }
-            return;
-        }
-
         if (session->is_complete()) {
             *finished = true;
-            if (callback) {
-                callback(std::nullopt, session->metrics());
+            session->metrics().success = found_record->has_value();
+            auto res = *found_record;
+            auto metrics = session->metrics();
+            auto cb = callback;
+            *step_func = nullptr;
+            if (cb) {
+                cb(res, metrics);
             }
             return;
         }
@@ -1512,8 +1927,13 @@ void Node::async_find_value(const NodeID& key,
         if (queries.empty()) {
             if (session->in_flight_count() == 0 && !*finished) {
                 *finished = true;
-                if (callback) {
-                    callback(std::nullopt, session->metrics());
+                session->metrics().success = found_record->has_value();
+                auto res = *found_record;
+                auto metrics = session->metrics();
+                auto cb = callback;
+                *step_func = nullptr;
+                if (cb) {
+                    cb(res, metrics);
                 }
             }
             return;
@@ -1552,20 +1972,32 @@ void Node::async_find_value(const NodeID& key,
                             if (resp.has_value && resp.record.has_value()) {
                                 uint64_t cur_time = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
                                     std::chrono::system_clock::now().time_since_epoch()).count());
-                                auto v_err = resp.record->validate(cur_time);
-                                if (v_err == dht::RecordValidationError::None) {
-                                    spdlog::info("FIND_VALUE: Valid record returned by keeper {}",
-                                                 peer_id.to_short_hex());
-                                    (void)record_store_->put(
-                                        key, *resp.record, cur_time,
-                                        static_cast<std::size_t>(config_.dht.max_record_size)); // Cache locally
-                                    *found_record = resp.record;
-                                    (*step_func)();
-                                    return;
+                                // Validate key binding, conflict rules, signature, size & anti-rollback via RecordStore
+                                auto put_err = record_store_->put(
+                                    key, *resp.record, cur_time,
+                                    static_cast<std::size_t>(config_.dht.max_record_size));
+                                if (put_err == dht::RecordValidationError::None) {
+                                    cache_peer_pubkey(resp.record->node_id, resp.record->identity_public_key);
+                                    if (!found_record->has_value() ||
+                                        resp.record->sequence_number > (*found_record)->sequence_number) {
+                                        *found_record = resp.record;
+                                    }
+                                    spdlog::info("FIND_VALUE: Verified record (seq={}) from keeper {}",
+                                                 resp.record->sequence_number, peer_id.to_short_hex());
+                                    session->on_response(peer_id, resp.closest_nodes);
+                                } else if (put_err == dht::RecordValidationError::RollbackDetected) {
+                                    // Valid same-owner record older than our already-verified record: retain highest valid seq
+                                    auto latest = record_store_->get(key, cur_time);
+                                    if (latest &&
+                                        (!found_record->has_value() ||
+                                         latest->sequence_number > (*found_record)->sequence_number)) {
+                                        *found_record = latest;
+                                    }
+                                    session->on_response(peer_id, resp.closest_nodes);
                                 } else {
-                                    spdlog::warn("FIND_VALUE: Invalid record from {}: {}",
+                                    spdlog::warn("FIND_VALUE: Rejected invalid/conflicting record from {}: {}",
                                                  peer_id.to_short_hex(),
-                                                 dht::record_validation_error_name(v_err));
+                                                 dht::record_validation_error_name(put_err));
                                     session->on_failure(peer_id);
                                 }
                             } else {
@@ -1706,10 +2138,12 @@ void Node::schedule_bootstrap_retry() {
                         [this](transport::TcpConnection::Ptr conn) {
                             if (!conn) return;
                             register_connection(conn);
-                            send_ping(conn, std::nullopt, [this](bool ok) {
+                            send_ping(conn, std::nullopt, [this, conn](bool ok) {
                                 if (ok) {
                                     has_bootstrapped_ = true;
-                                    async_lookup(node_id(), [](const std::vector<PeerInfo>&, const dht::LookupMetrics&) {});
+                                    initiate_handshake(conn, [this](bool /*ake_ok*/) {
+                                        async_lookup(node_id(), [](const std::vector<PeerInfo>&, const dht::LookupMetrics&) {});
+                                    });
                                 }
                             });
                         });
@@ -1721,11 +2155,54 @@ void Node::schedule_bootstrap_retry() {
 }
 
 void Node::initiate_handshake(transport::TcpConnection::Ptr conn,
-                              std::function<void(bool success)> callback) {
+                              std::function<void(bool success)> callback,
+                              std::optional<NodeID> expected_peer_id) {
     if (!conn || !conn->is_open()) {
         if (callback) callback(false);
         return;
     }
+
+    auto conn_ptr = conn.get();
+    {
+        std::lock_guard lock(handshakes_mutex_);
+        if (conn->secure_session() && conn->secure_session()->is_active()) {
+            bool ok = true;
+            if (expected_peer_id && conn->secure_session()->peer_node_id() != *expected_peer_id) {
+                spdlog::warn("Active AKE peer NodeID {} mismatches expected {}",
+                             conn->secure_session()->peer_node_id().to_short_hex(),
+                             expected_peer_id->to_short_hex());
+                ok = false;
+            }
+            if (callback) callback(ok);
+            return;
+        }
+
+        auto& waiters = pending_handshakes_[conn_ptr];
+        bool already_in_flight = !waiters.empty();
+        waiters.push_back(HandshakeWaiter{expected_peer_id, std::move(callback)});
+        if (already_in_flight) {
+            return;
+        }
+    }
+
+    auto notify_waiters = [this, conn_ptr](bool success, const std::optional<NodeID>& actual_id = std::nullopt) {
+        std::vector<HandshakeWaiter> waiters;
+        {
+            std::lock_guard lock(handshakes_mutex_);
+            auto it = pending_handshakes_.find(conn_ptr);
+            if (it != pending_handshakes_.end()) {
+                waiters = std::move(it->second);
+                pending_handshakes_.erase(it);
+            }
+        }
+        for (auto& w : waiters) {
+            bool w_ok = success;
+            if (w_ok && w.expected_peer_id && actual_id && *actual_id != *w.expected_peer_id) {
+                w_ok = false;
+            }
+            if (w.callback) w.callback(w_ok);
+        }
+    };
 
     auto session = std::make_shared<security::SecureSession>();
     conn->set_secure_session(session);
@@ -1742,29 +2219,63 @@ void Node::initiate_handshake(transport::TcpConnection::Ptr conn,
 
     {
         std::lock_guard lock(pending_mutex_);
-        pending_requests_[rid] = [this, conn, session, timer, callback]
+        pending_requests_[rid] = [this, conn, conn_ptr, session, timer, notify_waiters]
             (const transport::Frame& resp_frame) {
             timer->cancel();
             if (resp_frame.type != transport::MessageType::HANDSHAKE_RESPONSE) {
-                if (callback) callback(false);
+                conn->close("Unexpected frame type in AKE");
+                notify_waiters(false);
                 return;
             }
 
             security::HandshakeResponse resp;
             if (!security::deserialize_handshake_response(resp_frame.payload, resp)) {
                 spdlog::warn("Failed to deserialize HANDSHAKE_RESPONSE from {}", conn->remote_endpoint_str());
-                if (callback) callback(false);
+                conn->close("Malformed HANDSHAKE_RESPONSE");
+                notify_waiters(false);
+                return;
+            }
+
+            // Check expected peer identity BEFORE completing handshake
+            if (conn->peer_id() && resp.node_id != *conn->peer_id()) {
+                spdlog::warn("AKE responder NodeID {} mismatches PING-verified NodeID {}",
+                             resp.node_id.to_short_hex(), conn->peer_id()->to_short_hex());
+                conn->close("AKE NodeID mismatch with connection peer");
+                notify_waiters(false);
+                return;
+            }
+            {
+                std::lock_guard lock(handshakes_mutex_);
+                auto it = pending_handshakes_.find(conn_ptr);
+                if (it != pending_handshakes_.end()) {
+                    for (const auto& w : it->second) {
+                        if (w.expected_peer_id && resp.node_id != *w.expected_peer_id) {
+                            spdlog::warn("AKE responder NodeID {} mismatches expected NodeID {}",
+                                         resp.node_id.to_short_hex(), w.expected_peer_id->to_short_hex());
+                            conn->close("AKE responder NodeID mismatch");
+                            // Release lock via notify outside scope: defer below
+                            goto expected_mismatch;
+                        }
+                    }
+                }
+            }
+
+            if (false) {
+            expected_mismatch:
+                notify_waiters(false);
                 return;
             }
 
             auto comp = session->process_handshake_response(resp, *keypair_);
             if (!comp) {
                 spdlog::warn("Failed to process HANDSHAKE_RESPONSE from {}", conn->remote_endpoint_str());
-                if (callback) callback(false);
+                conn->close("AKE HANDSHAKE_RESPONSE validation failed");
+                notify_waiters(false);
                 return;
             }
 
             conn->set_peer_id(session->peer_node_id());
+            cache_peer_pubkey(session->peer_node_id(), resp.identity_public_key);
 
             // Send HANDSHAKE_COMPLETE
             auto comp_frame = make_frame(transport::MessageType::HANDSHAKE_COMPLETE, RequestID::generate());
@@ -1772,17 +2283,18 @@ void Node::initiate_handshake(transport::TcpConnection::Ptr conn,
             conn->send(comp_frame);
 
             spdlog::info("AKE handshake successfully completed with peer {}", session->peer_node_id().to_short_hex());
-            if (callback) callback(true);
+            notify_waiters(true, session->peer_node_id());
         };
     }
 
-    timer->async_wait([this, rid, callback](const std::error_code& ec) {
+    timer->async_wait([this, rid, conn, notify_waiters](const std::error_code& ec) {
         if (!ec) {
             {
                 std::lock_guard lock(pending_mutex_);
                 pending_requests_.erase(rid);
             }
-            if (callback) callback(false);
+            conn->close("AKE handshake timed out");
+            notify_waiters(false);
         }
     });
 
@@ -1791,13 +2303,16 @@ void Node::initiate_handshake(transport::TcpConnection::Ptr conn,
 
 void Node::build_tunnel(const NodeID& destination,
                         std::size_t hop_count,
-                        tunnel::TunnelBuildCallback callback)
+                        tunnel::TunnelBuildCallback callback,
+                        const std::vector<NodeID>& extra_excluded)
 {
-    // Find candidate relays from routing table
-    auto candidates = routing_table_->find_closest(destination, 20);
+    // Gather candidates from routing table + registered profiler relays
+    auto candidates = routing_table_->find_closest(destination, 30);
 
-    // Select hops using RelayProfiler (enforcing subnet diversity and excluding self + destination)
+    // Select hops using RelayProfiler (enforcing subnet diversity and excluding self + destination + excluded relays)
     std::vector<NodeID> excluded = {node_id(), destination};
+    excluded.insert(excluded.end(), extra_excluded.begin(), extra_excluded.end());
+
     auto selected_hops = tunnel_manager_->profiler()->select_hops(candidates, hop_count, excluded);
 
     if (selected_hops.size() < hop_count) {
@@ -1807,26 +2322,49 @@ void Node::build_tunnel(const NodeID& destination,
         return;
     }
 
+    auto first_hop_id = selected_hops[0].node_id;
     tunnel_manager_->async_build_tunnel(
         selected_hops,
         destination,
-        [this](const PeerAddress& target, const tunnel::TunnelBuildMsg& msg) {
-            connect_to_peer(target.host, target.port);
-            transport::TcpConnection::Ptr conn = nullptr;
+        [this, first_hop_id, hop_count](const PeerAddress& target, const tunnel::TunnelBuildMsg& msg) {
+            auto cid = msg.circuit_id;
+            int build_timeout = std::max(4000, config_.transport.connect_timeout_ms + config_.transport.io_timeout_ms);
+            auto btimer = std::make_shared<asio::steady_timer>(io_, std::chrono::milliseconds(build_timeout));
             {
-                std::lock_guard<std::mutex> lock(conns_mutex_);
-                for (auto& c : connections_) {
-                    if (c->remote_endpoint_str().find(target.host) != std::string::npos) {
-                        conn = c;
-                        break;
+                std::lock_guard lock(build_timers_mutex_);
+                build_timers_[cid] = btimer;
+            }
+            btimer->async_wait([this, cid](const std::error_code& ec) {
+                if (!ec) {
+                    {
+                        std::lock_guard lock(build_timers_mutex_);
+                        build_timers_.erase(cid);
                     }
+                    tunnel_manager_->fail_pending_build(cid, "Multi-hop TUNNEL_BUILD timed out");
                 }
-            }
-            if (conn) {
-                auto frame = make_frame(transport::MessageType::TUNNEL_BUILD, RequestID::generate());
-                frame.payload = tunnel::serialize_tunnel_build(msg);
-                conn->send(frame);
-            }
+            });
+
+            ensure_secure_connection(first_hop_id, target,
+                [this, cid, first_hop_id, msg](transport::TcpConnection::Ptr conn) {
+                    if (!conn || !conn->is_open()) {
+                        spdlog::warn("TUNNEL_BUILD failed: cannot establish secure connection to entry hop {}",
+                                     first_hop_id.to_short_hex());
+                        tunnel_manager_->profiler()->record_result(first_hop_id, false);
+                        {
+                            std::lock_guard lock(build_timers_mutex_);
+                            auto it = build_timers_.find(cid);
+                            if (it != build_timers_.end()) {
+                                it->second->cancel();
+                                build_timers_.erase(it);
+                            }
+                        }
+                        tunnel_manager_->fail_pending_build(cid, "Entry relay unreachable");
+                        return;
+                    }
+                    auto frame = make_frame(transport::MessageType::TUNNEL_BUILD, RequestID::generate());
+                    frame.payload = tunnel::serialize_tunnel_build(msg);
+                    conn->send(frame);
+                });
         },
         std::move(callback));
 }
@@ -1837,77 +2375,496 @@ bool Node::send_tunnel_data(const tunnel::CircuitID& circuit_id, ByteSpan payloa
         return false;
     }
 
-    auto onion = t->wrap_payload(payload);
+    // Use a single atomic sequence number for both Onion AEAD nonce derivation and wire header
+    auto [seq, onion] = t->wrap_payload_with_seq(payload);
     tunnel::TunnelDataMsg data_msg;
     data_msg.circuit_id = circuit_id;
-    data_msg.sequence_number = t->next_sequence();
+    data_msg.sequence_number = seq;
     data_msg.onion_payload = std::move(onion);
 
     auto entry_hop = t->entry_hop();
     auto conn = get_connection_to(entry_hop.node_id);
-    if (!conn) {
-        std::lock_guard<std::mutex> lock(conns_mutex_);
-        for (auto& c : connections_) {
-            if (c->remote_endpoint_str().find(entry_hop.address.host) != std::string::npos) {
-                conn = c;
-                break;
-            }
-        }
-    }
-
-    if (conn) {
+    if (conn && conn->is_open() && conn->secure_session() && conn->secure_session()->is_active()) {
         auto frame = make_frame(transport::MessageType::TUNNEL_DATA, RequestID::generate());
         frame.payload = tunnel::serialize_tunnel_data(data_msg);
-        conn->send(frame);
-        return true;
+        return conn->send(frame);
     }
+
+    spdlog::warn("Cannot send TUNNEL_DATA: no active AKE connection to entry hop {}",
+                 entry_hop.node_id.to_short_hex());
     return false;
 }
 
 // ─── Application Layer Methods (Stage 6) ────────────────────────────────────
 
+void Node::send_e2e_app_message_over_tunnel(const std::shared_ptr<tunnel::Tunnel>& tunnel,
+                                            const app::AppMessage& msg,
+                                            const std::optional<PeerAddress>& dst_hint,
+                                            std::vector<NodeID> excluded_relays,
+                                            int retries_left) {
+    if (!tunnel || tunnel->state() != tunnel::TunnelState::ACTIVE) {
+        handle_tunnel_delivery_failure(tunnel ? tunnel->circuit_id() : tunnel::CircuitID{}, 0,
+                                       NodeID{}, "No active tunnel");
+        return;
+    }
+
+    nlohmann::json env = nlohmann::json::object();
+    env["type"] = static_cast<uint8_t>(transport::MessageType::APP_MESSAGE);
+    env["rid"] = nlohmann::json::binary_t({msg.msg_id.data.begin(), msg.msg_id.data.end()});
+    auto serialized_app = app::serialize_app_message(msg);
+    env["payload"] = nlohmann::json::binary_t(serialized_app);
+    if (dst_hint && !dst_hint->host.empty() && dst_hint->port > 0) {
+        env["dst_h"] = dst_hint->host;
+        env["dst_p"] = dst_hint->port;
+    }
+    Bytes env_bytes = nlohmann::json::to_cbor(env);
+
+    auto cid = tunnel->circuit_id();
+    auto entry_hop = tunnel->entry_hop();
+    auto conn = get_connection_to(entry_hop.node_id);
+    if (!conn || !conn->is_open() || !conn->secure_session() || !conn->secure_session()->is_active()) {
+        spdlog::warn("Entry relay {} connection unavailable on tunnel {}, triggering failover",
+                     entry_hop.node_id.to_short_hex(), cid.to_short_hex());
+        tunnel->increment_failures();
+        tunnel->set_state(tunnel::TunnelState::FAILED);
+        tunnel_manager_->pool()->remove_tunnel(cid);
+        tunnel_manager_->profiler()->record_result(entry_hop.node_id, false);
+        if (retries_left > 0) {
+            if (std::find(excluded_relays.begin(), excluded_relays.end(), entry_hop.node_id) == excluded_relays.end()) {
+                excluded_relays.push_back(entry_hop.node_id);
+            }
+            deliver_app_message(msg, tunnel->hop_count(), true, excluded_relays, retries_left - 1, dst_hint);
+        } else {
+            app::AppAck fail_ack;
+            fail_ack.msg_id = msg.msg_id;
+            fail_ack.sender_id = msg.recipient_id;
+            fail_ack.ok = false;
+            fail_ack.error_msg = "Tunnel entry relay failed and retries exhausted";
+            message_service_->handle_app_ack(fail_ack);
+        }
+        return;
+    }
+
+    auto [seq, onion] = tunnel->wrap_payload_with_seq(env_bytes);
+    tunnel::TunnelDataMsg data_msg;
+    data_msg.circuit_id = cid;
+    data_msg.sequence_number = seq;
+    data_msg.onion_payload = std::move(onion);
+
+    std::string del_key = cid.to_hex() + ":" + std::to_string(seq);
+    int timeout_ms = std::max(3500, config_.transport.connect_timeout_ms + 2000);
+    auto dtimer = std::make_shared<asio::steady_timer>(io_, std::chrono::milliseconds(timeout_ms));
+
+    {
+        PendingTunnelDelivery del;
+        del.circuit_id = cid;
+        del.sequence_number = seq;
+        del.app_msg = msg;
+        del.dst_hint = dst_hint;
+        for (const auto& h : tunnel->hops()) {
+            del.circuit_hops.push_back(h.node_id);
+        }
+        del.entry_hop_id = entry_hop.node_id;
+        del.excluded_relays = excluded_relays;
+        del.retries_left = retries_left;
+        del.timer = dtimer;
+
+        std::lock_guard lock(tunnel_deliveries_mutex_);
+        pending_tunnel_deliveries_[del_key] = std::move(del);
+    }
+
+    dtimer->async_wait([this, cid, seq](const std::error_code& ec) {
+        if (!ec) {
+            handle_tunnel_delivery_failure(cid, seq, NodeID{}, "TUNNEL_ACK timeout (suspected relay failure)");
+        }
+    });
+
+    auto frame = make_frame(transport::MessageType::TUNNEL_DATA, RequestID::generate());
+    frame.payload = tunnel::serialize_tunnel_data(data_msg);
+    if (!conn->send(frame)) {
+        handle_tunnel_delivery_failure(cid, seq, entry_hop.node_id, "Failed to send TUNNEL_DATA to entry relay");
+    } else {
+        spdlog::info("Sent E2E APP_MESSAGE {} through {}-hop tunnel {} (entry={})",
+                     msg.msg_id.to_hex().substr(0, 8), tunnel->hop_count(),
+                     cid.to_short_hex(), entry_hop.node_id.to_short_hex());
+    }
+}
+
+void Node::handle_tunnel_delivery_failure(const tunnel::CircuitID& cid,
+                                          uint64_t seq,
+                                          const NodeID& suspected_failed_hop,
+                                          const std::string& reason) {
+    PendingTunnelDelivery del;
+    std::string del_key = cid.to_hex() + ":" + std::to_string(seq);
+    {
+        std::lock_guard lock(tunnel_deliveries_mutex_);
+        auto it = pending_tunnel_deliveries_.find(del_key);
+        if (it == pending_tunnel_deliveries_.end()) {
+            return;
+        }
+        del = std::move(it->second);
+        pending_tunnel_deliveries_.erase(it);
+    }
+
+    if (del.timer) {
+        del.timer->cancel();
+    }
+
+    spdlog::warn("Tunnel delivery failure on circuit {} (seq={}): {} — failing over (retries_left={})",
+                 cid.to_short_hex(), seq, reason, del.retries_left);
+
+    if (auto t = tunnel_manager_->pool()->get_tunnel(cid)) {
+        t->increment_failures();
+        t->set_state(tunnel::TunnelState::FAILED);
+    }
+    tunnel_manager_->pool()->remove_tunnel(cid);
+
+    if (!suspected_failed_hop.is_zero() && suspected_failed_hop != del.app_msg.recipient_id) {
+        tunnel_manager_->profiler()->record_result(suspected_failed_hop, false);
+        if (std::find(del.excluded_relays.begin(), del.excluded_relays.end(), suspected_failed_hop) == del.excluded_relays.end()) {
+            del.excluded_relays.push_back(suspected_failed_hop);
+        }
+    } else {
+        // Specific failing intermediate relay unknown (timeout): exclude all relays in broken circuit
+        for (const auto& hid : del.circuit_hops) {
+            tunnel_manager_->profiler()->record_result(hid, false);
+            if (std::find(del.excluded_relays.begin(), del.excluded_relays.end(), hid) == del.excluded_relays.end()) {
+                del.excluded_relays.push_back(hid);
+            }
+        }
+    }
+
+    if (del.retries_left > 0) {
+        std::size_t hops = del.circuit_hops.size() >= 3 ? del.circuit_hops.size() : 3;
+        deliver_app_message(del.app_msg, hops, true, del.excluded_relays, del.retries_left - 1, del.dst_hint);
+    } else {
+        app::AppAck fail_ack;
+        fail_ack.msg_id = del.app_msg.msg_id;
+        fail_ack.sender_id = del.app_msg.recipient_id;
+        fail_ack.ok = false;
+        fail_ack.error_msg = reason;
+        message_service_->handle_app_ack(fail_ack);
+    }
+}
+
+void Node::deliver_app_message(const app::AppMessage& msg,
+                               std::size_t hop_count,
+                               bool force_tunnel,
+                               const std::vector<NodeID>& excluded_relays,
+                               int retries_left,
+                               std::optional<PeerAddress> dst_hint) {
+    // Fill dst_hint if known locally
+    if (!dst_hint) {
+        if (auto c = get_connection_to(msg.recipient_id)) {
+            dst_hint = PeerAddress{c->remote_ip(), c->remote_port()};
+        } else if (auto rt = routing_table_->find(msg.recipient_id)) {
+            dst_hint = rt->address;
+        }
+    }
+
+    // Try picking an active tunnel whose hops do not intersect excluded_relays
+    auto active_tunnels = tunnel_manager_->pool()->all_tunnels();
+    std::shared_ptr<tunnel::Tunnel> usable_tunnel;
+    for (const auto& t : active_tunnels) {
+        if (t->destination_id() != msg.recipient_id || t->state() != tunnel::TunnelState::ACTIVE || t->is_expired()) {
+            continue;
+        }
+        bool has_excluded = false;
+        for (const auto& h : t->hops()) {
+            if (std::find(excluded_relays.begin(), excluded_relays.end(), h.node_id) != excluded_relays.end()) {
+                has_excluded = true;
+                break;
+            }
+        }
+        if (!has_excluded) {
+            usable_tunnel = t;
+            break;
+        }
+    }
+
+    if (usable_tunnel) {
+        send_e2e_app_message_over_tunnel(usable_tunnel, msg, dst_hint, excluded_relays, retries_left);
+        return;
+    }
+
+    // Check if >= hop_count diverse relays are available to build a multi-hop tunnel
+    auto candidates = routing_table_->find_closest(msg.recipient_id, 30);
+    std::vector<NodeID> build_excl = {node_id(), msg.recipient_id};
+    build_excl.insert(build_excl.end(), excluded_relays.begin(), excluded_relays.end());
+    auto test_hops = tunnel_manager_->profiler()->select_hops(candidates, hop_count, build_excl);
+
+    if (force_tunnel || test_hops.size() >= hop_count) {
+        if (test_hops.size() < hop_count) {
+            spdlog::warn("Cannot build {}-hop tunnel to {}: insufficient diverse relays (found {})",
+                         hop_count, msg.recipient_id.to_short_hex(), test_hops.size());
+            app::AppAck fail_ack;
+            fail_ack.msg_id = msg.msg_id;
+            fail_ack.sender_id = msg.recipient_id;
+            fail_ack.ok = false;
+            fail_ack.error_msg = "Insufficient diverse relays for tunnel";
+            message_service_->handle_app_ack(fail_ack);
+            return;
+        }
+
+        build_tunnel(msg.recipient_id, hop_count,
+            [this, msg, hop_count, force_tunnel, excluded_relays, retries_left, dst_hint, test_hops]
+            (bool build_ok, std::shared_ptr<tunnel::Tunnel> new_tunnel) mutable {
+                if (build_ok && new_tunnel) {
+                    send_e2e_app_message_over_tunnel(new_tunnel, msg, dst_hint, excluded_relays, retries_left);
+                } else if (retries_left > 0) {
+                    // Exclude entry/first hop from previous build attempt if it failed and retry
+                    auto next_excluded = excluded_relays;
+                    if (!test_hops.empty()) {
+                        next_excluded.push_back(test_hops.front().node_id);
+                    }
+                    deliver_app_message(msg, hop_count, force_tunnel, next_excluded, retries_left - 1, dst_hint);
+                } else {
+                    app::AppAck fail_ack;
+                    fail_ack.msg_id = msg.msg_id;
+                    fail_ack.sender_id = msg.recipient_id;
+                    fail_ack.ok = false;
+                    fail_ack.error_msg = "Tunnel build failed";
+                    message_service_->handle_app_ack(fail_ack);
+                }
+            },
+            excluded_relays);
+        return;
+    }
+
+    // Fallback when network has < 3 total relays (e.g., 2-node direct test): AKE-encrypted direct link
+    PeerAddress addr = dst_hint.value_or(PeerAddress{});
+    ensure_secure_connection(msg.recipient_id, addr, [this, msg](transport::TcpConnection::Ptr conn) {
+        if (!conn || !conn->is_open()) {
+            app::AppAck fail_ack;
+            fail_ack.msg_id = msg.msg_id;
+            fail_ack.sender_id = msg.recipient_id;
+            fail_ack.ok = false;
+            fail_ack.error_msg = "No secure connection to recipient";
+            message_service_->handle_app_ack(fail_ack);
+            return;
+        }
+        auto frame = make_frame(transport::MessageType::APP_MESSAGE, msg.msg_id);
+        frame.payload = app::serialize_app_message(msg);
+        conn->send(frame);
+    });
+}
+
 RequestID Node::send_message(const NodeID& recipient,
                              const std::string& text,
                              app::DeliveryCallback cb) {
-    auto send_fn = [this](const NodeID& target, const app::AppMessage& msg) {
-        auto conn = get_connection_to(target);
-        if (conn) {
-            auto frame = make_frame(transport::MessageType::APP_MESSAGE, msg.msg_id);
-            frame.payload = app::serialize_app_message(msg);
-            conn->send(frame);
-        } else {
-            spdlog::warn("Cannot send APP_MESSAGE: no connection to {}", target.to_short_hex());
+    auto pk_opt = get_peer_pubkey(recipient);
+    if (pk_opt) {
+        std::optional<app::AppMessage> created_msg;
+        auto rid = message_service_->send_message(
+            recipient, text,
+            [&created_msg](const NodeID&, const app::AppMessage& msg) {
+                created_msg = msg;
+            },
+            std::move(cb), std::nullopt, pk_opt);
+        if (created_msg) {
+            deliver_app_message(*created_msg, 3, false, {}, 2);
         }
-    };
+        return rid;
+    }
 
-    return message_service_->send_message(recipient, text, send_fn, std::move(cb));
+    // Recipient pubkey not yet cached: look up NodeRecord in DHT for E2E encryption before sending
+    app::AppMessage placeholder;
+    auto rid = message_service_->send_message(
+        recipient, text,
+        [&placeholder](const NodeID&, const app::AppMessage& m) {
+            placeholder = m;
+        },
+        std::move(cb));
+
+    async_find_value(dht::node_record_key(recipient),
+        [this, recipient, text, placeholder](std::optional<dht::NodeRecord> rec, const dht::LookupMetrics&) mutable {
+            std::optional<PeerAddress> dst_hint;
+            std::optional<std::array<uint8_t, identity::ED25519_PK_SIZE>> pk_found;
+            if (rec) {
+                pk_found = rec->identity_public_key;
+                if (!rec->addresses.empty()) {
+                    dst_hint = rec->addresses.front();
+                }
+            } else {
+                pk_found = get_peer_pubkey(recipient);
+            }
+
+            if (pk_found) {
+                auto packed = app::MessageService::encrypt_e2e_for_recipient(
+                    text, node_id(), recipient, placeholder.msg_id, *pk_found);
+                if (packed) {
+                    placeholder.text = std::move(*packed);
+                    placeholder.is_e2e_encrypted = true;
+                }
+                deliver_app_message(placeholder, 3, false, {}, 2, dst_hint);
+                return;
+            }
+
+            // Still no pubkey: if recipient is reachable directly, AKE will verify & cache pubkey first
+            PeerAddress addr{};
+            if (auto c = get_connection_to(recipient)) {
+                addr = PeerAddress{c->remote_ip(), c->remote_port()};
+            } else if (auto rt = routing_table_->find(recipient)) {
+                addr = rt->address;
+            }
+            ensure_secure_connection(recipient, addr, [this, recipient, text, placeholder](transport::TcpConnection::Ptr conn) mutable {
+                if (!conn) {
+                    app::AppAck fail_ack;
+                    fail_ack.msg_id = placeholder.msg_id;
+                    fail_ack.sender_id = recipient;
+                    fail_ack.ok = false;
+                    fail_ack.error_msg = "Recipient unreachable for key lookup and E2E setup";
+                    message_service_->handle_app_ack(fail_ack);
+                    return;
+                }
+                if (auto pk = get_peer_pubkey(recipient)) {
+                    auto packed = app::MessageService::encrypt_e2e_for_recipient(
+                        text, node_id(), recipient, placeholder.msg_id, *pk);
+                    if (packed) {
+                        placeholder.text = std::move(*packed);
+                        placeholder.is_e2e_encrypted = true;
+                    }
+                }
+                deliver_app_message(placeholder, 3, false, {}, 2,
+                                    PeerAddress{conn->remote_ip(), conn->remote_port()});
+            });
+        });
+
+    return rid;
+}
+
+RequestID Node::send_message_via_tunnel(const NodeID& recipient,
+                                        const std::string& text,
+                                        app::DeliveryCallback cb,
+                                        std::size_t hop_count) {
+    auto pk_opt = get_peer_pubkey(recipient);
+    if (pk_opt) {
+        std::optional<app::AppMessage> created_msg;
+        auto rid = message_service_->send_message(
+            recipient, text,
+            [&created_msg](const NodeID&, const app::AppMessage& msg) {
+                created_msg = msg;
+            },
+            std::move(cb), std::nullopt, pk_opt);
+        if (created_msg) {
+            deliver_app_message(*created_msg, hop_count, true, {}, 2);
+        }
+        return rid;
+    }
+
+    app::AppMessage placeholder;
+    auto rid = message_service_->send_message(
+        recipient, text,
+        [&placeholder](const NodeID&, const app::AppMessage& m) {
+            placeholder = m;
+        },
+        std::move(cb));
+
+    async_find_value(dht::node_record_key(recipient),
+        [this, recipient, text, placeholder, hop_count](std::optional<dht::NodeRecord> rec, const dht::LookupMetrics&) mutable {
+            if (!rec) {
+                app::AppAck fail_ack;
+                fail_ack.msg_id = placeholder.msg_id;
+                fail_ack.sender_id = recipient;
+                fail_ack.ok = false;
+                fail_ack.error_msg = "Recipient NodeRecord not found in DHT for tunnel E2E delivery";
+                message_service_->handle_app_ack(fail_ack);
+                return;
+            }
+            std::optional<PeerAddress> dst_hint;
+            if (!rec->addresses.empty()) {
+                dst_hint = rec->addresses.front();
+            }
+            auto packed = app::MessageService::encrypt_e2e_for_recipient(
+                text, node_id(), recipient, placeholder.msg_id, rec->identity_public_key);
+            if (!packed) {
+                app::AppAck fail_ack;
+                fail_ack.msg_id = placeholder.msg_id;
+                fail_ack.sender_id = recipient;
+                fail_ack.ok = false;
+                fail_ack.error_msg = "E2E encryption failed";
+                message_service_->handle_app_ack(fail_ack);
+                return;
+            }
+            placeholder.text = std::move(*packed);
+            placeholder.is_e2e_encrypted = true;
+            deliver_app_message(placeholder, hop_count, true, {}, 2, dst_hint);
+        });
+
+    return rid;
 }
 
 bool Node::send_file(const NodeID& recipient,
                      const std::filesystem::path& filepath,
                      app::FileSenderSession::ProgressFunc progress_cb,
                      app::FileSenderSession::CompletionFunc completion_cb) {
-    auto conn = get_connection_to(recipient);
-    if (!conn) {
-        spdlog::warn("Cannot send file: no connection to {}", recipient.to_short_hex());
+    if (!std::filesystem::exists(filepath)) {
+        spdlog::warn("Cannot send file: '{}' does not exist", filepath.string());
         return false;
     }
 
-    auto send_meta = [this, conn](const NodeID& target, const app::FileMeta& meta) {
-        auto frame = make_frame(transport::MessageType::APP_FILE_META, meta.file_id);
-        frame.payload = app::serialize_file_meta(meta);
-        conn->send(frame);
+    auto start_on_conn = [this, recipient, filepath, progress_cb, completion_cb]
+        (transport::TcpConnection::Ptr conn) mutable {
+        if (!conn || !conn->is_open()) {
+            spdlog::warn("Cannot send file: no active AKE connection to {}", recipient.to_short_hex());
+            if (completion_cb) completion_cb(false, "No active AKE connection to recipient");
+            return;
+        }
+        auto send_meta = [this, conn](const NodeID&, const app::FileMeta& meta) {
+            auto frame = make_frame(transport::MessageType::APP_FILE_META, meta.file_id);
+            frame.payload = app::serialize_file_meta(meta);
+            conn->send(frame);
+        };
+        auto send_block = [this, conn](const NodeID&, const app::FileBlock& block) {
+            auto frame = make_frame(transport::MessageType::APP_FILE_BLOCK, RequestID::generate());
+            frame.payload = app::serialize_file_block(block);
+            conn->send(frame);
+        };
+        if (!file_transfer_manager_->start_send_file(
+                filepath, node_id(), recipient, send_meta, send_block,
+                std::move(progress_cb), std::move(completion_cb))) {
+            spdlog::warn("start_send_file failed for {}", filepath.string());
+        }
     };
 
-    auto send_block = [this, conn](const NodeID& target, const app::FileBlock& block) {
-        auto frame = make_frame(transport::MessageType::APP_FILE_BLOCK, RequestID::generate());
-        frame.payload = app::serialize_file_block(block);
-        conn->send(frame);
-    };
+    auto conn = get_connection_to(recipient);
+    if (conn && conn->is_open() && conn->secure_session() && conn->secure_session()->is_active()) {
+        return file_transfer_manager_->start_send_file(
+            filepath, node_id(), recipient,
+            [this, conn](const NodeID&, const app::FileMeta& meta) {
+                auto frame = make_frame(transport::MessageType::APP_FILE_META, meta.file_id);
+                frame.payload = app::serialize_file_meta(meta);
+                conn->send(frame);
+            },
+            [this, conn](const NodeID&, const app::FileBlock& block) {
+                auto frame = make_frame(transport::MessageType::APP_FILE_BLOCK, RequestID::generate());
+                frame.payload = app::serialize_file_block(block);
+                conn->send(frame);
+            },
+            std::move(progress_cb), std::move(completion_cb));
+    }
 
-    return file_transfer_manager_->start_send_file(
-        filepath, node_id(), recipient, send_meta, send_block,
-        std::move(progress_cb), std::move(completion_cb));
+    PeerAddress addr{};
+    if (conn) {
+        addr = PeerAddress{conn->remote_ip(), conn->remote_port()};
+    } else if (auto rt = routing_table_->find(recipient)) {
+        addr = rt->address;
+    }
+
+    if (!addr.host.empty() && addr.port > 0) {
+        ensure_secure_connection(recipient, addr, std::move(start_on_conn));
+        return true;
+    }
+
+    async_find_value(dht::node_record_key(recipient),
+        [this, recipient, start_on_conn](std::optional<dht::NodeRecord> rec, const dht::LookupMetrics&) mutable {
+            if (!rec || rec->addresses.empty()) {
+                start_on_conn(nullptr);
+                return;
+            }
+            ensure_secure_connection(recipient, rec->addresses.front(), std::move(start_on_conn));
+        });
+    return true;
 }
 
 } // namespace p2p

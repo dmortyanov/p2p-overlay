@@ -74,6 +74,7 @@ struct TunnelAckMsg {
     CircuitID circuit_id{};
     uint64_t sequence_number{0};
     bool success{true};
+    NodeID failed_hop_id{};               ///< Optional failing relay/target ID when success==false
 };
 
 /// Payload for TUNNEL_CLOSE (0x32).

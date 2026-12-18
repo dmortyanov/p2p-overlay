@@ -37,6 +37,10 @@ public:
     /// Encrypt and pack data through all layers for destination.
     [[nodiscard]] Bytes wrap_payload(ByteSpan payload);
 
+    /// Encrypt and pack data returning BOTH the exact sequence number used for Onion AEAD
+    /// and the multi-layered onion ciphertext (fixes seq mismatch between wrap and send).
+    [[nodiscard]] std::pair<uint64_t, Bytes> wrap_payload_with_seq(ByteSpan payload);
+
     /// Record activity (resets idle timer).
     void touch();
 

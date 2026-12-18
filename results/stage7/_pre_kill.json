@@ -1,0 +1,11 @@
+{
+  "publisher": "node12",
+  "publisher_id": "616b776844a65bd74b54ffda971ffbe327d3a1faca6dbe0db54ef894b0d89921",
+  "publish_res": {
+    "acks": 3,
+    "alias_key": "3af76fe2f6803fa38398ca4b1d49fabf56d69b1134ad6b9d3d3e02718ad79acf",
+    "node_key": "e59ee854911efdaeeb78c95d41df978e07c15831afc262c6ee9307cc5fdc10bc",
+    "success": true
+  },
+  "target18_id": "77b4e07a0eabdc91fad0210642c6a12936ef623a25e26700e7f13091d89f7662"
+}

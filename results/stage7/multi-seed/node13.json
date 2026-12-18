@@ -1,11 +1,11 @@
 {
   "active_buckets": [
     {
-      "bucket_index": 249,
+      "bucket_index": 252,
       "contacts": [
         {
-          "host": "172.29.3.13",
-          "node_id": "ea998e6ab247e5c022c6afd1cf11bdc7dbbc6762b32b490966f604b8dfbe0606",
+          "host": "172.29.3.12",
+          "node_id": "80811fb47cde63ac0f091647c33f4a69a66a1edd4e2c3af8429dee9e5ab201a2",
           "port": 9000
         }
       ],
@@ -13,28 +13,11 @@
       "size": 1
     },
     {
-      "bucket_index": 252,
-      "contacts": [
-        {
-          "host": "172.29.1.16",
-          "node_id": "fe316f049857d42fe857785d9da5c9c28e294dbd8e3ca5c8bd9d8b7ccde791fc",
-          "port": 9000
-        },
-        {
-          "host": "172.29.2.12",
-          "node_id": "f34fde288d75db0e674e70c6321f356534a4072ce75d0a48d217ff6b68752c2a",
-          "port": 9000
-        }
-      ],
-      "replacements": 0,
-      "size": 2
-    },
-    {
       "bucket_index": 253,
       "contacts": [
         {
-          "host": "172.29.3.12",
-          "node_id": "c310f637efdb68f94b2f8abcd8866001226aeefaa8f45db565079c8d1b869447",
+          "host": "172.29.1.10",
+          "node_id": "bfbea356d3d2708562b8f7d555e7e7ea4ed06fa0907719c90b31695a863e7408",
           "port": 9000
         }
       ],
@@ -45,58 +28,58 @@
       "bucket_index": 254,
       "contacts": [
         {
-          "host": "172.29.2.10",
-          "node_id": "81226c7541caefcfdb6c9a850d75515ecdf85128372ceea30230bfe10bf1918e",
+          "host": "172.29.2.15",
+          "node_id": "faed4017d1a92d6320e22f86f9064514ac811606865add61ef54a6b07c0000eb",
           "port": 9000
         },
         {
-          "host": "172.29.1.14",
-          "node_id": "9bb9985454a1f428459727e132f0da46e43275ac50bb086ee253a850402b146c",
+          "host": "172.29.3.11",
+          "node_id": "ed48466b4c2d181e15a50231c4721122fe428ce71332dee17bf2b88a54ae7b36",
           "port": 9000
         },
         {
-          "host": "172.29.2.13",
-          "node_id": "baf1da7029d594a50244e0e627149b055508d6f8a3f139dc77f87277433d039c",
+          "host": "172.29.3.10",
+          "node_id": "c90cee543fed76a6464342b3c0da41233952fdf54f1cd44f4e70b80841a9af79",
           "port": 9000
         },
         {
-          "host": "172.29.2.14",
-          "node_id": "ad9fe35f80c1c880f13c29b7a64b40e5497e3535c97a235583cbb81423211774",
+          "host": "172.29.1.11",
+          "node_id": "c27e04fd625c93176cbc5577d605f6194aa723159c0d42eaa2652489883be1c4",
           "port": 9000
         }
       ],
-      "replacements": 3,
+      "replacements": 1,
       "size": 4
     },
     {
       "bucket_index": 255,
       "contacts": [
         {
-          "host": "172.29.1.10",
-          "node_id": "514db10a9c8e3c34b7c93885cccbf7f08f3d4e48b20280f613559c5fdd38cd8d",
+          "host": "172.29.2.10",
+          "node_id": "1ea0ea33e3a16a25adf536f2b0369ef2d758f5876b488ebd6da583c7308fc1ee",
           "port": 9000
         },
         {
-          "host": "172.29.3.16",
-          "node_id": "7386bb333542c5027944013f1b0dd5ef9df45673f1581586e10152138b630175",
+          "host": "172.29.1.13",
+          "node_id": "157c959d33a78dee3c2fd8cca50c72a39ead8302bdcde7e9bcb6542631f82000",
           "port": 9000
         },
         {
-          "host": "172.29.3.15",
-          "node_id": "6dc088aa35bd198f6691a8e4e11e68e038eaa56dd933893abb4d6e26d56526a4",
+          "host": "172.29.1.16",
+          "node_id": "1a6296a734ec9827f8aeb339ef48569b091ad18c607fa216f92d70aeed3d794c",
           "port": 9000
         },
         {
-          "host": "172.29.1.11",
-          "node_id": "79e6bcf0b144e7447e637efa94b846d5c5d39e431d0b261b3bc51831d81777f3",
+          "host": "172.29.1.12",
+          "node_id": "1837c96ba2d9e780981be1b5d16845f8e9d1830b5acbfe7bf1e22fec8a92d1d4",
           "port": 9000
         }
       ],
-      "replacements": 4,
+      "replacements": 8,
       "size": 4
     }
   ],
   "k": 4,
-  "local_id": "e9b45dc57f916b8bca2bba8b48905abf4e69d1455ea9b645e3d995fb8fc53fbe",
-  "total_contacts": 12
+  "local_id": "94c673e7ed8c949de5d18844803b7bd49f1f1154ef65a13a3772006acce16e0f",
+  "total_contacts": 10
 }

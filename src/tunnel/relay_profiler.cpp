@@ -23,27 +23,25 @@ void RelayProfiler::register_relay(const NodeID& node_id, const PeerAddress& add
 
 void RelayProfiler::record_latency(const NodeID& node_id, double rtt_ms) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = profiles_.find(node_id);
-    if (it != profiles_.end()) {
-        it->second.ema_latency_ms = (1.0 - alpha_latency_) * it->second.ema_latency_ms + alpha_latency_ * rtt_ms;
-        it->second.last_updated = std::chrono::steady_clock::now();
-    }
+    auto& p = profiles_[node_id];
+    p.node_id = node_id;
+    p.ema_latency_ms = (1.0 - alpha_latency_) * p.ema_latency_ms + alpha_latency_ * rtt_ms;
+    p.last_updated = std::chrono::steady_clock::now();
 }
 
 void RelayProfiler::record_result(const NodeID& node_id, bool success) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = profiles_.find(node_id);
-    if (it != profiles_.end()) {
-        double val = success ? 1.0 : 0.0;
-        it->second.ema_success_rate = (1.0 - alpha_success_) * it->second.ema_success_rate + alpha_success_ * val;
-        it->second.total_requests++;
-        if (success) {
-            it->second.consecutive_failures = 0;
-        } else {
-            it->second.consecutive_failures++;
-        }
-        it->second.last_updated = std::chrono::steady_clock::now();
+    auto& p = profiles_[node_id];
+    p.node_id = node_id;
+    double val = success ? 1.0 : 0.0;
+    p.ema_success_rate = (1.0 - alpha_success_) * p.ema_success_rate + alpha_success_ * val;
+    p.total_requests++;
+    if (success) {
+        p.consecutive_failures = 0;
+    } else {
+        p.consecutive_failures++;
     }
+    p.last_updated = std::chrono::steady_clock::now();
 }
 
 std::optional<RelayProfile> RelayProfiler::get_profile(const NodeID& node_id) const {
