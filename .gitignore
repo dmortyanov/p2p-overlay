@@ -63,5 +63,6 @@ p2p_demo
 p2p_demo.cpp
 demo_*.sh
 demo_*.py
+!scripts/demo_cli.py
 run_cap.sh
 
