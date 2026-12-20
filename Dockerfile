@@ -42,7 +42,7 @@ RUN cmake -B build \
     -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_TESTS=OFF \
     -G Ninja && \
-    cmake --build build --target p2p_node
+    cmake --build build --target p2p_node -j 2
 
 # ─── Test image (docker build --target tester .) ─────────────────
 FROM builder AS tester
@@ -52,7 +52,7 @@ RUN cmake -B build_test \
     -DCMAKE_BUILD_TYPE=Debug \
     -DBUILD_TESTS=ON \
     -G Ninja && \
-    cmake --build build_test
+    cmake --build build_test -j 2
 
 CMD ["ctest", "--test-dir", "/app/build_test", "--output-on-failure"]
 
