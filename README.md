@@ -154,7 +154,13 @@
 
 ## 🚀 Быстрый старт
 
-### Запуск в Docker Compose
+### Запуск в Docker (чистый старт с нуля)
+
+0. **Сборка единого образа с узлом и тестами (обязательно перед запуском скриптов стендов):**
+   ```bash
+   docker build --target tester -t p2p-test .
+   docker run --rm p2p-test ctest --test-dir /app/build_test --output-on-failure
+   ```
 
 1. **Базовый тест обмена кадрами (2 узла)**:
    ```bash
@@ -171,9 +177,20 @@
    docker compose -f docker-compose.ring.yml up --build
    ```
 
-4. **Полномасштабное развёртывание $N = 21$ (Этап 7: все 4 топологии, 6 критериев невырожденности и изоляция подсетей)**:
+4. **Проверка 3-хопового туннеля, E2E, `pcap` и автопереключения при отказе ретранслятора (6 контейнеров):**
+   ```bash
+   python scripts/verify_tunnel_and_pcap.py
+   ```
+
+5. **Полномасштабное развёртывание $N = 21$ (Этап 7: все 4 топологии, 6 критериев невырожденности и L3-изоляция подсетей)**:
    ```bash
    python scripts/run_stage7_n21.py
+   ```
+
+6. **Эксперименты Этапа 8 (`tc netem`, статистика и 4 графика):**
+   ```bash
+   python scripts/run_stage8_experiments.py
+   python scripts/analyze_stage8.py
    ```
 
 ---

@@ -47,6 +47,8 @@ results/*
 !results/star/
 !results/ring/
 !results/stage7/
+!results/stage8/
+!results/tunnel_pcap_verification.json
 pcap/*.pcap
 !pcap/.gitkeep
 

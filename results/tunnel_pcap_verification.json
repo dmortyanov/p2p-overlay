@@ -1,0 +1,28 @@
+{
+  "all_passed": true,
+  "tunnel1_hops": [
+    "18b97dfc1216",
+    "ab47dda1bf35",
+    "830eb15e4719"
+  ],
+  "tunnel2_after_failover_hops": [
+    "18b97dfc1216",
+    "830eb15e4719",
+    "cb8f5a48b5c2"
+  ],
+  "stopped_relay": "p2p-v-node1",
+  "send1_ok": true,
+  "send2_failover_ok": true,
+  "dst_received_texts": [
+    "DEFENSE_SECRET_ONION_PAYLOAD_42",
+    "FAILOVER_RECOVERY_PAYLOAD_99"
+  ],
+  "relay_plaintext_msg_counts": {
+    "p2p-v-node2": 0,
+    "p2p-v-node3": 0,
+    "p2p-v-node4": 0
+  },
+  "pcap_bytes": 6863,
+  "pcap_leaked_secret1": false,
+  "pcap_leaked_secret2": false
+}

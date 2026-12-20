@@ -225,6 +225,7 @@ void start_control_server(p2p::Node& node,
                     std::string to_hex = req.value("to", "");
                     std::string text = req.value("text", "");
                     bool via_tunnel = req.value("via_tunnel", true);
+                    std::size_t hops = req.value("hops", static_cast<std::size_t>(0));
                     if (!p2p::NodeID::from_hex(to_hex, dst)) {
                         reply(nlohmann::json({{"ok", false}, {"error", "invalid destination hex"}}).dump());
                     } else {
@@ -232,7 +233,7 @@ void start_control_server(p2p::Node& node,
                             reply(nlohmann::json({{"ok", ok}, {"error", err}}).dump());
                         };
                         if (via_tunnel) {
-                            node.send_message_via_tunnel(dst, text, cb);
+                            node.send_message_via_tunnel(dst, text, cb, hops);
                         } else {
                             node.send_message(dst, text, cb);
                         }

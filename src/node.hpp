@@ -95,11 +95,11 @@ public:
                            app::DeliveryCallback cb = nullptr);
 
     /// Explicitly send an E2E-encrypted application message via a multi-hop onion tunnel
-    /// with automatic relay failure recovery.
+    /// with automatic relay failure recovery. hop_count == 0 uses config_.tunnel.min_relay_hops.
     RequestID send_message_via_tunnel(const NodeID& recipient,
                                       const std::string& text,
                                       app::DeliveryCallback cb = nullptr,
-                                      std::size_t hop_count = 3);
+                                      std::size_t hop_count = 0);
 
     /// Send a local file to recipient in chunks with SHA-256 integrity (Stage 6).
     bool send_file(const NodeID& recipient,

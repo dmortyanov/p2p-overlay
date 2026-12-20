@@ -2652,6 +2652,7 @@ void Node::deliver_app_message(const app::AppMessage& msg,
 RequestID Node::send_message(const NodeID& recipient,
                              const std::string& text,
                              app::DeliveryCallback cb) {
+    const std::size_t default_hops = static_cast<std::size_t>(std::max(1, config_.tunnel.min_relay_hops));
     auto pk_opt = get_peer_pubkey(recipient);
     if (pk_opt) {
         std::optional<app::AppMessage> created_msg;
@@ -2662,7 +2663,7 @@ RequestID Node::send_message(const NodeID& recipient,
             },
             std::move(cb), std::nullopt, pk_opt);
         if (created_msg) {
-            deliver_app_message(*created_msg, 3, false, {}, 2);
+            deliver_app_message(*created_msg, default_hops, false, {}, 2);
         }
         return rid;
     }
@@ -2677,7 +2678,7 @@ RequestID Node::send_message(const NodeID& recipient,
         std::move(cb));
 
     async_find_value(dht::node_record_key(recipient),
-        [this, recipient, text, placeholder](std::optional<dht::NodeRecord> rec, const dht::LookupMetrics&) mutable {
+        [this, recipient, text, placeholder, default_hops](std::optional<dht::NodeRecord> rec, const dht::LookupMetrics&) mutable {
             std::optional<PeerAddress> dst_hint;
             std::optional<std::array<uint8_t, identity::ED25519_PK_SIZE>> pk_found;
             if (rec) {
@@ -2696,7 +2697,7 @@ RequestID Node::send_message(const NodeID& recipient,
                     placeholder.text = std::move(*packed);
                     placeholder.is_e2e_encrypted = true;
                 }
-                deliver_app_message(placeholder, 3, false, {}, 2, dst_hint);
+                deliver_app_message(placeholder, default_hops, false, {}, 2, dst_hint);
                 return;
             }
 
@@ -2707,7 +2708,7 @@ RequestID Node::send_message(const NodeID& recipient,
             } else if (auto rt = routing_table_->find(recipient)) {
                 addr = rt->address;
             }
-            ensure_secure_connection(recipient, addr, [this, recipient, text, placeholder](transport::TcpConnection::Ptr conn) mutable {
+            ensure_secure_connection(recipient, addr, [this, recipient, text, placeholder, default_hops](transport::TcpConnection::Ptr conn) mutable {
                 if (!conn) {
                     app::AppAck fail_ack;
                     fail_ack.msg_id = placeholder.msg_id;
@@ -2725,7 +2726,7 @@ RequestID Node::send_message(const NodeID& recipient,
                         placeholder.is_e2e_encrypted = true;
                     }
                 }
-                deliver_app_message(placeholder, 3, false, {}, 2,
+                deliver_app_message(placeholder, default_hops, false, {}, 2,
                                     PeerAddress{conn->remote_ip(), conn->remote_port()});
             });
         });
@@ -2737,6 +2738,9 @@ RequestID Node::send_message_via_tunnel(const NodeID& recipient,
                                         const std::string& text,
                                         app::DeliveryCallback cb,
                                         std::size_t hop_count) {
+    if (hop_count == 0) {
+        hop_count = static_cast<std::size_t>(std::max(1, config_.tunnel.min_relay_hops));
+    }
     auto pk_opt = get_peer_pubkey(recipient);
     if (pk_opt) {
         std::optional<app::AppMessage> created_msg;

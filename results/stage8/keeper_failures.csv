@@ -1,0 +1,6 @@
+trial_id,alias,stopped_keeper,publish_acks,resolve_ok,duration_ms,iterations,total_rpcs
+1,s8-keeper-svc-1,p2p-s8-node1,3,True,5001,7,9
+2,s8-keeper-svc-2,p2p-s8-node2,3,True,5000,7,9
+3,s8-keeper-svc-3,p2p-s8-node3,3,True,5000,6,8
+4,s8-keeper-svc-4,p2p-s8-node4,3,True,5003,7,9
+5,s8-keeper-svc-5,p2p-s8-node5,3,True,5001,6,8

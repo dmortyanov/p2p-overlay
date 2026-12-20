@@ -1,0 +1,18 @@
+{
+  "timestamp_utc": "2026-12-18T15:16:36.071415+00:00",
+  "git_commit": "e61e1c8",
+  "git_branch": "master",
+  "time_base": "monotonic_ms (container control RPC wall-clock)",
+  "N": 10,
+  "k_bucket_size": 4,
+  "alpha": 3,
+  "replication_R": 3,
+  "connect_timeout_ms": 5000,
+  "io_timeout_ms": 10000,
+  "record_ttl_sec": 180,
+  "bootstrap_scheme": "tree",
+  "netem_conditions": [
+    "baseline (0ms, 0%)",
+    "degraded (delay 40ms, loss 5%)"
+  ]
+}
