@@ -25,7 +25,10 @@ def cname(node_arg: str) -> str:
 
 
 def run_cmd(cmd: list[str], check: bool = True, input_text: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, check=check, input=input_text, capture_output=True, text=True)
+    return subprocess.run(
+        cmd, check=check, input=input_text, capture_output=True,
+        text=True, encoding="utf-8", errors="replace"
+    )
 
 
 def rpc(node_arg: str, payload: dict, timeout: float = 25.0) -> dict:
@@ -205,7 +208,7 @@ def cmd_tunnels(args) -> int:
 
 
 def cmd_messages(args) -> int:
-    print(json.dumps(rpc(args.node, {"cmd": "messages"}), indent=2))
+    print(json.dumps(rpc(args.node, {"cmd": "messages"}), indent=2, ensure_ascii=False))
     return 0
 
 
@@ -282,6 +285,8 @@ print(f"CAPTURED={len(pkts)}")
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(description="Parameterized P2P Defense Demo CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
 
